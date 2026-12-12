@@ -28,12 +28,16 @@ jobs:
         include:
           - platform: 'macos-latest' # Arm (M1 and above).
             args: '--target aarch64-apple-darwin'
+            download: macos-arm64
           - platform: 'macos-latest' # Intel via cross-compile.
             args: '--target x86_64-apple-darwin'
+            download: macos-x64
           - platform: 'ubuntu-latest'
             args: ''
+            download: linux-x64
           - platform: 'windows-latest'
             args: ''
+            download: windows-x64
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -143,6 +147,7 @@ jobs:
         with:
           tagName: pasteAI-v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
           releaseName: 'pasteAI v__VERSION__'
+          releaseAssetNamePattern: 'pasteai-${{ matrix.download }}[ext]'
           releaseBody: 'See the assets to download this version and install.'
           releaseDraft: true
           prerelease: false

@@ -4,6 +4,14 @@ pasteAI is a desktop menu bar and tray app for macOS, Windows and Linux. Copy th
 
 [Download a published release](https://github.com/LimTec-de/pasteAi/releases/latest) · [Run your own server](server/README.md) · [Data handling and licenses](LEGAL.md)
 
+## Download the latest version
+
+| Platform | Installer |
+| --- | --- |
+| macOS | [Apple silicon](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-macos-arm64.dmg) · [Intel](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-macos-x64.dmg) |
+| Windows x64 | [EXE](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-windows-x64.exe) · [MSI](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-windows-x64.msi) |
+| Linux x64 | [AppImage](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-linux-x64.AppImage) · [DEB](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-linux-x64.deb) · [RPM](https://github.com/LimTec-de/pasteAi/releases/latest/download/pasteai-linux-x64.rpm) |
+
 ## Set up version 1
 
 Public builds start without a pasteAI server address or credentials. There is no pasteAI account, included credit or checkout. Choose a provider in **Improve text** and **Dictation**. Dictation cleanup uses the text provider.
