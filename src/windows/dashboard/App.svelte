@@ -66,6 +66,7 @@
     function setupNeeded(provider: ProviderId, current: AppSettings, model: LocalSttStatus | LocalLlmStatus, available: boolean, name: string): string {
         if (provider === 'openai' && !current.hasOpenaiKey) return 'Add your OpenAI key';
         if (provider === 'pasteai' && (!current.hasServerKey || !current.serverUrl)) return 'Connect your server';
+        if (provider === 'local' && model?.phase === 'error') return 'Retry ' + name;
         if (provider === 'local' && model?.downloading) return 'View ' + name + ' download';
         if (provider === 'local' && !model?.installed) return 'Install ' + name;
         if (provider === 'apple' && !available) return 'Check Apple availability';

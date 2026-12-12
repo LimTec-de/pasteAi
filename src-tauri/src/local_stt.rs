@@ -1,9 +1,9 @@
+use crate::model_download::{self, Status};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use bzip2::read::BzDecoder;
-use crate::model_download::{self, Status};
 use sherpa_onnx::{
     LinearResampler, OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig,
 };
@@ -23,6 +23,7 @@ const STATUS_EVENT: &str = "local-stt-status";
 pub struct LocalSttState {
     recognizer: Mutex<Option<OfflineRecognizer>>,
     download: Mutex<Status>,
+    loading: tokio::sync::Mutex<()>,
 }
 
 #[tauri::command]
@@ -35,34 +36,28 @@ pub async fn local_stt_status(
 
 #[tauri::command]
 pub async fn local_stt_install(app: AppHandle) -> Result<(), String> {
-    if model_installed(&app)? {
-        return Ok(());
-    }
-    let state = app.state::<LocalSttState>();
-    model_download::run(&app, &state.download, emit_status, run_install).await
+    ensure_loaded(app, true).await
 }
 
 #[tauri::command]
 pub async fn local_stt_preload(app: AppHandle) -> Result<(), String> {
-    {
-        let state = app.state::<LocalSttState>();
-        if state.recognizer.lock().map_err(lock_error)?.is_some() {
-            return Ok(());
-        }
-    }
+    ensure_loaded(app, false).await
+}
 
-    if !model_installed(&app)? {
-        return Err("On-device speech model is not installed.".to_string());
-    }
-
-    let dir = model_dir(&app)?;
-    let recognizer = tauri::async_runtime::spawn_blocking(move || create_recognizer(&dir))
-        .await
-        .map_err(|error| error.to_string())??;
-
+async fn ensure_loaded(app: AppHandle, allow_download: bool) -> Result<(), String> {
     let state = app.state::<LocalSttState>();
-    *state.recognizer.lock().map_err(lock_error)? = Some(recognizer);
-    Ok(())
+    let _loading = state.loading.lock().await;
+    if state.recognizer.lock().map_err(lock_error)?.is_some() {
+        return Ok(());
+    }
+    let task = if model_installed(&app)? {
+        load_installed
+    } else if allow_download {
+        run_install
+    } else {
+        return Err("On-device speech model is not installed.".to_string());
+    };
+    model_download::run(&app, &state.download, emit_status, task).await
 }
 
 #[tauri::command]
@@ -92,6 +87,7 @@ pub async fn local_stt_transcribe(
 }
 
 fn run_install(app: AppHandle) -> Result<(), String> {
+    set_phase(&app, "download", "Downloading speech model…")?;
     let models_dir = models_root(&app)?;
     fs::create_dir_all(&models_dir).map_err(|error| error.to_string())?;
     let archive_path = models_dir.join(MODEL_ARCHIVE);
@@ -111,9 +107,14 @@ fn run_install(app: AppHandle) -> Result<(), String> {
     let _ = fs::remove_file(&archive_path);
     let _ = fs::remove_dir_all(&staging);
 
+    load_installed(app)
+}
+
+fn load_installed(app: AppHandle) -> Result<(), String> {
     set_phase(&app, "load", "Loading speech model…")?;
     let dir = model_dir(&app)?;
     let recognizer = create_recognizer(&dir)?;
+    let state = app.state::<LocalSttState>();
     *state.recognizer.lock().map_err(lock_error)? = Some(recognizer);
     Ok(())
 }
@@ -190,7 +191,17 @@ fn pcm16le_to_f32(pcm: &[u8]) -> Result<Vec<f32>, String> {
     if !remainder.is_empty() {
         return Err("Audio buffer is truncated.".to_string());
     }
-    Ok(samples.iter().map(|&s| i16::from_le_bytes(s) as f32 / 32768.0).collect())
+    Ok(samples
+        .iter()
+        .map(|&s| i16::from_le_bytes(s) as f32 / 32768.0)
+        .collect())
+}
+
+#[test]
+fn decodes_little_endian_pcm_and_rejects_truncated_samples() {
+    let samples = pcm16le_to_f32(&[0, 128, 0, 0, 0, 64]).unwrap();
+    assert_eq!(samples, [-1.0, 0.0, 0.5]);
+    assert!(pcm16le_to_f32(&[0, 0, 1]).is_err());
 }
 
 fn snapshot(app: &AppHandle, state: &LocalSttState) -> Result<Status, String> {

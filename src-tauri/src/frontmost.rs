@@ -44,16 +44,12 @@ pub fn activate_this_app(app: AppHandle) {
     }
 }
 
-#[tauri::command]
-pub fn open_accessibility_settings() -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")
-            .status()
-            .map_err(|error| error.to_string())?;
-    }
-
+#[cfg(target_os = "macos")]
+fn open_accessibility_settings() -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")
+        .status()
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 

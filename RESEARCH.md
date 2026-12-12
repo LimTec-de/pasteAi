@@ -31,8 +31,9 @@
 - Crate 2.0.4 links static by default. Windows prebuilt is `/MT`; llama-cpp-2 is `/MD` → `LNK2038`. Override with official `*-static-MD-Release-lib` via `SHERPA_ONNX_LIB_DIR`. https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
 - Model: `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`. 16 kHz. `provider=Some("cpu")`. Leftover `.tar.bz2` = extract unfinished. Truncated encoder → uncaught `Ort::Exception`.
 
-## llama-cpp-2 + Qwen3-4B GGUF — 2026-11-09
-- 0.1.161 `features = ["common"]`. Default `n_gpu_layers=-1`; if `!supports_gpu_offload()` use `with_n_gpu_layers(0)`. `LlamaBackend::void_logs()` or every `new_context` dumps Metal INFO. Context not thread-safe → `spawn_blocking` + Mutex. Tokenize with `model.vocab().tokenize(bytes, false, true)` (`add_special` false, `parse_special` true). `AddBos` / `str_to_token` are gone. https://docs.rs/llama-cpp-2/0.1.161/llama_cpp_2/
+## llama-cpp-2 + Qwen3-4B GGUF — 2026-12-12
+- 0.1.161 supports greedy generation without `common`. `sample()` also accepts the token. `token_to_piece_into` appends to the existing byte buffer. Decode once after generation because a UTF-8 character may span tokens. [Sampler](https://docs.rs/llama-cpp-2/0.1.161/src/llama_cpp_2/sampling.rs.html) and [vocabulary](https://docs.rs/llama-cpp-2/0.1.161/src/llama_cpp_2/vocab.rs.html).
+- Default `n_gpu_layers=-1`. If `!supports_gpu_offload()` use `with_n_gpu_layers(0)`. `LlamaBackend::void_logs()` or every `new_context` dumps Metal INFO. Context requires `spawn_blocking` + Mutex. Tokenize with `model.vocab().tokenize(bytes, false, true)` (`add_special` false, `parse_special` true). https://docs.rs/llama-cpp-2/0.1.161/llama_cpp_2/
 - File `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` 2497281120 bytes SHA256 `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`.
 
 ## OpenAI rewrite models — 2026-09-01

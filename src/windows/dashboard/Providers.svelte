@@ -142,7 +142,9 @@
         {@const status = model.status}
         <div class="row">
             <span>{model.name}<small>{model.detail}</small></span>
-            {#if status?.downloading}
+            {#if status?.phase === 'error'}
+                <button class="app-button" on:click={() => install(model.download)}>Retry {model.name}</button>
+            {:else if status?.downloading}
                 <span class="muted-copy" role="status">
                     {#if status.phase === 'download' && status.total > 0}
                         Downloading {Math.min(100, Math.round(100 * status.bytes / status.total))}%
@@ -156,6 +158,9 @@
                 <button class="app-button" disabled={!status} on:click={() => install(model.download)}>Download {model.name}</button>
             {/if}
         </div>
+        {#if status?.phase === 'error' && status.message !== error}
+            <p class="error" role="alert">{status.message}</p>
+        {/if}
     {/each}
     {#each [{ label: 'Apple Intelligence', availability: appleText }, { label: 'Apple Speech', availability: appleSpeech }] as { label, availability }}
         {#if availability.reasonCode !== 'notMac'}

@@ -9,6 +9,7 @@ pub struct AppleAvailability {
     pub message: String,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Clone, Serialize)]
 pub struct AppleDictateLevel {
     pub level: f32,

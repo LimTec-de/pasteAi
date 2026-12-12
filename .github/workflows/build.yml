@@ -86,12 +86,22 @@ jobs:
         run: ./scripts/windows-sherpa-md.ps1
 
       - name: Test desktop without signing
+        id: desktop-tests
         if: inputs.verify_only
         env:
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
           pnpm build
           cargo test --locked --manifest-path src-tauri/Cargo.toml --lib ${{ matrix.args }} ${{ contains(matrix.args, 'x86_64-apple-darwin') && '--no-run' || '' }}
+
+      - name: Trace native Linux startup on test failure
+        if: failure() && runner.os == 'Linux' && steps.desktop-tests.outcome == 'failure'
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: gdb --batch --return-child-result --eval-command=run --eval-command=bt --args
+        run: |
+          sudo apt-get install -y --no-install-recommends gdb
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- --list
 
       - name: Install trusted-signing-cli
         if: runner.os == 'Windows' && !inputs.verify_only

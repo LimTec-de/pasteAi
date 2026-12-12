@@ -1,16 +1,15 @@
+use crate::model_download::{self, Status};
 use std::fs;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use encoding_rs::UTF_8;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
-use crate::model_download::{self, Status};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const MODEL_FILE_NAME: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
@@ -26,6 +25,7 @@ const NOT_INSTALLED: &str = "On-device rewrite model is not installed.";
 pub struct LocalLlmState {
     model: Mutex<Option<LlamaModel>>,
     download: Mutex<Status>,
+    loading: tokio::sync::Mutex<()>,
 }
 
 #[tauri::command]
@@ -38,40 +38,34 @@ pub async fn local_llm_status(
 
 #[tauri::command]
 pub async fn local_llm_install(app: AppHandle) -> Result<(), String> {
-    if model_installed(&app)? {
-        return local_llm_preload(app).await;
-    }
-    let state = app.state::<LocalLlmState>();
-    model_download::run(&app, &state.download, emit_status, run_install).await
+    ensure_loaded(app, true).await
 }
 
 #[tauri::command]
 pub async fn local_llm_preload(app: AppHandle) -> Result<(), String> {
-    {
-        let state = app.state::<LocalLlmState>();
-        if state.model.lock().map_err(lock_error)?.is_some() {
-            return Ok(());
-        }
-    }
+    ensure_loaded(app, false).await
+}
 
-    if !model_installed(&app)? {
-        return Err(NOT_INSTALLED.to_string());
-    }
-
-    let path = model_path(&app)?;
-    let model = tauri::async_runtime::spawn_blocking(move || load_model(&path))
-        .await
-        .map_err(|error| error.to_string())??;
-
+async fn ensure_loaded(app: AppHandle, allow_download: bool) -> Result<(), String> {
     let state = app.state::<LocalLlmState>();
-    *state.model.lock().map_err(lock_error)? = Some(model);
-    emit_status(&app)?;
-    Ok(())
+    let _loading = state.loading.lock().await;
+    if state.model.lock().map_err(lock_error)?.is_some() {
+        return Ok(());
+    }
+    let task = if model_installed(&app)? {
+        load_installed
+    } else if allow_download {
+        run_install
+    } else {
+        return Err(NOT_INSTALLED.to_string());
+    };
+    model_download::run(&app, &state.download, emit_status, task).await
 }
 
 #[tauri::command]
 pub async fn local_llm_unload(app: AppHandle) -> Result<(), String> {
     let state = app.state::<LocalLlmState>();
+    let _loading = state.loading.lock().await;
     *state.model.lock().map_err(lock_error)? = None;
     emit_status(&app)?;
     Ok(())
@@ -98,6 +92,7 @@ pub async fn local_llm_improve(
 }
 
 fn run_install(app: AppHandle) -> Result<(), String> {
+    set_phase(&app, "download", "Downloading rewrite model…")?;
     let models_dir = models_root(&app)?;
     fs::create_dir_all(&models_dir).map_err(|error| error.to_string())?;
     let dest = models_dir.join(MODEL_FILE_NAME);
@@ -107,8 +102,13 @@ fn run_install(app: AppHandle) -> Result<(), String> {
         emit_status(&app)
     })?;
 
+    load_installed(app)
+}
+
+fn load_installed(app: AppHandle) -> Result<(), String> {
     set_phase(&app, "load", "Loading rewrite model…")?;
-    let model = load_model(&dest)?;
+    let model = load_model(&model_path(&app)?)?;
+    let state = app.state::<LocalLlmState>();
     *state.model.lock().map_err(lock_error)? = Some(model);
     Ok(())
 }
@@ -171,23 +171,18 @@ fn generate(model: &LlamaModel, system_prompt: &str, text: &str) -> Result<Strin
         .map_err(|error| format!("Could not run the on-device rewrite model: {error}"))?;
 
     let mut sampler = LlamaSampler::chain_simple([LlamaSampler::greedy()]);
-    let mut decoder = UTF_8.new_decoder();
-    let mut output = String::new();
+    // A UTF-8 character may span multiple tokens.
+    let mut output = Vec::with_capacity(4096);
     let mut n_cur = batch.n_tokens();
     let n_limit = (prompt_len + MAX_PREDICT).min(n_ctx);
 
     while n_cur < n_limit {
         let token = sampler.sample(&ctx, batch.n_tokens() - 1);
-        sampler.accept(token);
         if vocab.is_eog(token) {
             break;
         }
 
-        let mut piece = Vec::new();
-        vocab.token_to_piece_into(token, &mut piece, true, None);
-        let mut piece_text = String::new();
-        let (_result, _read, _errors) = decoder.decode_to_string(&piece, &mut piece_text, false);
-        output.push_str(&piece_text);
+        vocab.token_to_piece_into(token, &mut output, true, None);
 
         batch.clear();
         batch
@@ -198,7 +193,9 @@ fn generate(model: &LlamaModel, system_prompt: &str, text: &str) -> Result<Strin
         n_cur += 1;
     }
 
-    Ok(output.trim().to_string())
+    let text = String::from_utf8(output)
+        .map_err(|_| "The on-device rewrite model returned invalid UTF-8.".to_string())?;
+    Ok(text.trim().to_owned())
 }
 
 fn llama_backend() -> Result<&'static LlamaBackend, String> {
@@ -278,4 +275,18 @@ fn file_looks_complete(path: &Path) -> bool {
 
 fn lock_error<T>(_: std::sync::PoisonError<T>) -> String {
     "Local rewrite engine lock poisoned".to_string()
+}
+
+#[test]
+#[ignore = "requires PASTEAI_TEST_MODEL_DIR with the installed Qwen GGUF"]
+fn local_rewrite_returns_utf8_text() {
+    let dir = PathBuf::from(std::env::var_os("PASTEAI_TEST_MODEL_DIR").unwrap());
+    let model = load_model(&dir.join(MODEL_FILE_NAME)).unwrap();
+    let text = generate(
+        &model,
+        "Repeat the input exactly, without commentary.",
+        "Grüße aus München!",
+    )
+    .unwrap();
+    assert!(text.contains("München"), "Unexpected output: {text:?}");
 }

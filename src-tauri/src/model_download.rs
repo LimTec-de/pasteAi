@@ -23,37 +23,27 @@ pub async fn run(
     app: &AppHandle,
     state: &Mutex<Status>,
     emit: fn(&AppHandle) -> Result<(), String>,
-    install: fn(AppHandle) -> Result<(), String>,
+    task: fn(AppHandle) -> Result<(), String>,
 ) -> Result<(), String> {
     let lock = || {
         state
             .lock()
             .map_err(|_| "Model download lock poisoned".to_string())
     };
-    {
-        let mut status = lock()?;
-        if status.downloading {
-            return Ok(());
-        }
-        *status = Status {
-            downloading: true,
-            phase: "download",
-            ..Status::default()
-        };
-    }
+    *lock()? = Status {
+        downloading: true,
+        ..Status::default()
+    };
 
     let worker = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        emit(&worker)?;
-        install(worker)
-    })
-    .await
-    .map_err(|error| error.to_string())
-    .and_then(|result| result);
+    let result = tauri::async_runtime::spawn_blocking(move || task(worker))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
     {
         let mut status = lock()?;
         status.downloading = false;
-        status.phase = "";
+        status.phase = if result.is_err() { "error" } else { "" };
         status.message = result.as_ref().err().cloned().unwrap_or_default();
     }
     emit(app)?;
