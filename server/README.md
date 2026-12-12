@@ -1,6 +1,6 @@
 # pasteAI server
 
-A stateless Rust service for private deployments. It sends rewrite requests and dictation hints to OpenAI. Audio goes directly from the desktop to OpenAI using a short-lived transcription credential. The service has no accounts, database, billing, or request logging.
+A stateless Rust service for private deployments. When the desktop uses this server, rewrite requests, dictation hints and microphone audio pass through it to OpenAI. The OpenAI key stays on the server. The service has no accounts, database, billing, or request logging.
 
 ## Run your own server
 
@@ -20,21 +20,50 @@ A stateless Rust service for private deployments. It sends rewrite requests and 
      -e OPENAI_API_KEY -e PASTEAI_KEY_SHA256 pasteai-server
    ```
 
-4. Terminate HTTPS at your reverse proxy and forward the `Authorization` header. Keep request bodies and credentials out of proxy logs. Configure the desktop with your HTTPS origin and personal client key. To revoke access, remove that key's digest and restart the service.
+4. Terminate TLS at your reverse proxy and forward the `Authorization` header. Enable WebSocket upgrades on `/api/v1/transcription` and allow connections lasting up to 630 seconds. Keep credentials, request bodies and WebSocket frames out of proxy logs. Configure the desktop with your HTTPS origin and personal client key. To revoke access, remove that key's digest and restart the service.
 
 Without either variable the server starts locked. Its API returns HTTP 503. Partial configuration and malformed digests fail startup. The Kubernetes deployment waits for the `pasteai-server-env` Secret so it can start with the correct credentials even on first sync. Restart the pod after changing the Secret.
 
-## HTTP contract
+## API
 
 `GET /healthz` and `GET /readyz` report process health and readiness to serve the configured mode, including locked mode. They make no provider calls.
 
-Both POST routes require `Authorization: Bearer <personal key>` and JSON bodies up to 256 KiB. Errors use `{"error":{"message":"…"}}`.
+Both API routes require `Authorization: Bearer <personal key>` in the HTTP request headers. The WebSocket handshake checks the same key before accepting a connection.
 
-| Path | Example request | Response |
-| --- | --- | --- |
-| `/api/v1/improve` | `{"text":"Helo","prompt":"Fix spelling"}` | `{"response":"Hello"}` |
-| `/api/v1/transcription` | `{"languages":["de","en"],"prompt":"Desktop dictation","keywords":["pasteAI"]}` | `{"value":"…"}` |
+### POST /api/v1/improve
 
-The server uses [GPT-5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna) for rewrites and [GPT-Transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe) for committed speech. The transcription route accepts up to 1,200 prompt characters and 50 optional keywords of up to 64 characters each.
+Send JSON such as `{"text":"Helo","prompt":"Fix spelling"}` (maximum 256 KiB). The server uses [GPT-5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna) and returns `{"response":"Hello"}` or `{"error":{"message":"…"}}`.
+
+### GET /api/v1/transcription (WebSocket)
+
+Use one WSS connection per dictation. The server validates the first JSON text message before opening its own [OpenAI Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription) connection.
+
+1. Send this session configuration. Only `languages` (1–64 lowercase two- or three-letter codes), `prompt` (up to 1,200 characters) and optional `keywords` (up to 50 nonempty terms of at most 64 characters each) may vary.
+
+   ```json
+   {
+     "type": "session.update",
+     "session": {
+       "type": "transcription",
+       "audio": {
+         "input": {
+           "format": {"type": "audio/pcm", "rate": 24000},
+           "transcription": {
+             "model": "gpt-transcribe",
+             "languages": ["de", "en"],
+             "prompt": "Desktop dictation",
+             "keywords": ["pasteAI"]
+           },
+           "turn_detection": null
+         }
+       }
+     }
+   }
+   ```
+
+2. Wait for `session.updated`. Send `{"type":"input_audio_buffer.append","audio":"<base64>"}` for each chunk of mono 24 kHz signed 16-bit little-endian PCM. Each chunk holds 1–2,400 samples. The limit is 6,000 chunks, or 10 minutes at 100 ms per chunk.
+3. Send `{"type":"input_audio_buffer.commit"}` once. The server forwards `input_audio_buffer.committed`, then `conversation.item.input_audio_transcription.completed` with the `transcript`. On failure, expect `error` or `conversation.item.input_audio_transcription.failed` with a sanitized `error.message`.
+
+Close the socket to cancel. Client messages are limited to 32 KiB. The server times out after 15 seconds of inactivity or 630 seconds total.
 
 Run `cargo test --locked --manifest-path server/Cargo.toml` to exercise the API against a local test endpoint without a provider key.

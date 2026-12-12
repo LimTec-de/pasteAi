@@ -12,6 +12,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+mod transcription;
+
 #[cfg(test)]
 mod tests;
 
@@ -81,7 +83,7 @@ fn router(access: Option<Access>, base_url: String) -> Result<Router, reqwest::E
         });
         Router::new()
             .route("/improve", post(improve))
-            .route("/transcription", post(transcription))
+            .route("/transcription", get(transcription::upgrade))
             .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
             .layer(DefaultBodyLimit::max(256 * 1024))
             .with_state(state)
@@ -125,10 +127,10 @@ async fn authorize(
 }
 
 impl OpenAi {
-    async fn request(&self, path: &str, body: Value, pointer: &str) -> Result<String, Failure> {
+    async fn improve(&self, body: Value) -> Result<String, Failure> {
         let response = self
             .client
-            .post(format!("{}{path}", self.base_url))
+            .post(format!("{}/chat/completions", self.base_url))
             .bearer_auth(&self.access.api_key)
             .json(&body)
             .send()
@@ -145,7 +147,7 @@ impl OpenAi {
         }
         let invalid = || error(StatusCode::BAD_GATEWAY, "Invalid response from OpenAI");
         let data = response.json::<Value>().await.map_err(|_| invalid())?;
-        data.pointer(pointer)
+        data.pointer("/choices/0/message/content")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned)
@@ -179,83 +181,14 @@ async fn improve(
         ));
     }
     let response = openai
-        .request(
-            "/chat/completions",
-            json!({
-                "model": "gpt-5.6-luna",
-                "reasoning_effort": "none",
-                "messages": [
-                    {"role": "system", "content": input.prompt},
-                    {"role": "user", "content": input.text}
-                ]
-            }),
-            "/choices/0/message/content",
-        )
+        .improve(json!({
+            "model": "gpt-5.6-luna",
+            "reasoning_effort": "none",
+            "messages": [
+                {"role": "system", "content": input.prompt},
+                {"role": "user", "content": input.text}
+            ]
+        }))
         .await?;
     Ok(Json(json!({ "response": response })))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Transcription {
-    languages: Vec<String>,
-    prompt: String,
-    #[serde(default)]
-    keywords: Vec<String>,
-}
-
-async fn transcription(
-    State(openai): State<Arc<OpenAi>>,
-    body: Result<Json<Transcription>, JsonRejection>,
-) -> Result<Json<Value>, Failure> {
-    let Json(input) = body.map_err(invalid_json)?;
-    if input.languages.is_empty()
-        || input
-            .languages
-            .iter()
-            .any(|s| !(2..=3).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_lowercase()))
-    {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "Expected lowercase ISO language codes",
-        ));
-    }
-    if input.prompt.chars().count() > 1200
-        || input.keywords.len() > 50
-        || input.keywords.iter().any(|s| {
-            s.trim().is_empty() || s.chars().count() > 64 || s.contains(['<', '>', '\r', '\n'])
-        })
-    {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "Invalid transcription prompt or keywords",
-        ));
-    }
-    let mut transcription = json!({
-        "model": "gpt-transcribe",
-        "languages": input.languages,
-        "prompt": input.prompt
-    });
-    if !input.keywords.is_empty() {
-        transcription["keywords"] = json!(input.keywords);
-    }
-    let value = openai
-        .request(
-            "/realtime/client_secrets",
-            json!({
-                "session": {
-                    "type": "transcription",
-                    "audio": {
-                        "input": {
-                            "format": { "type": "audio/pcm", "rate": 24000 },
-                            "transcription": transcription,
-                            "turn_detection": null
-                        }
-                    }
-                }
-            }),
-            "/value",
-        )
-        .await?;
-    Ok(Json(json!({ "value": value })))
 }
