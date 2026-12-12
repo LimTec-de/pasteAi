@@ -5,6 +5,7 @@ mod dictionary;
 mod frontmost;
 mod local_llm;
 mod local_stt;
+mod model_download;
 mod provider;
 mod realtime;
 mod settings;
@@ -31,7 +32,6 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_clipboard::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -40,7 +40,7 @@ pub fn run() {
                 .targets([Target::new(TargetKind::Stdout)])
                 .build(),
         )
-        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -60,6 +60,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            clipboard::copy_text,
             settings::get_settings,
             settings::get_prompts,
             settings::update_settings,

@@ -2,7 +2,7 @@
 
 ## Hold-to-dictate
 - Dedicated `dictateShortcut` (default `CommandOrControl+Shift+Space`). Hold=listen, release=clipboard+paste (`dictateOutputMode=insert`) or copy only. Tap <450ms latches overlay with Done. Insert writes clipboard then Cmd/Ctrl+V. Second press finishes (before `isBusy`). Never Cmd/Ctrl+key without Shift/Alt. macOS `CommandOrControl` is ⌘, not ⌃. No preview-commit while holding.
-- Overlay must not take focus (`showDictate` focus false + immediate `restore_frontmost_app`) or `Released` from tauri-plugin-global-shortcut 2.3.2 is unreliable. Size 380×290.
+- Overlay must not take focus (`showDictate` focus false + immediate `restore_frontmost_app`) or `Released` from tauri-plugin-global-shortcut is unreliable. Size 380×290.
 - Overlay on press before engine ready. Dictate window prewarms `AudioContext` + PCM worklet (no mic) but keeps the context suspended unless recording (`DictateAudioGraph` acquire/release); a running one blocked idle sleep. Rust buffers PCM until `session.updated`. Overlay connecting (red) until the first non-zero PCM frame (not `getUserMedia` resolve, see RESEARCH), not OpenAI connected; stays visible through STT (`Transcribing…`). Missing key / Apple unavailable / Parakeet missing → `providers`. No silent fallback.
 - On remote STT failure, Retry replays the PCM in a fresh session. Session IDs prevent cancelled recordings and late provider results from overwriting the clipboard.
 - `frontmost.rs`: remember macOS pid / Windows HWND / Linux X11 `_NET_ACTIVE_WINDOW`; paste restores then Cmd/Ctrl+V. macOS AX prompt only when paste needs it. Prompt picker: remember, `activate_this_app`, hide, restore. Windows AttachThreadInput. Wayland remember/restore no-op.
@@ -38,4 +38,5 @@
 - `askEveryTime` independent of `defaultPromptId`. Full list: click/arrows select only; Enter or Continue confirms (click must not submit). Always prewarm prompt window. Extra instructions belong to a single rewrite in `clipboard.rs`. Dictation / `pasteai:` prefix unchanged.
 
 ## Deps / CI
-- `typescript` `^6.0.3`. `overrides.valibot: 1.5.0`. Windows crate `0.62`. CI: `pnpm/setup@v2` node 24, `tauri-action@v1` `uploadUpdaterJson`, Windows `LIBCLANG_PATH` + sherpa-md script.
+- The updater uses the desktop's reqwest TLS features. Its separate rustls feature adds ring alongside aws-lc-rs, preventing automatic provider selection on a first WebSocket connection. See `src-tauri/Cargo.toml` and `src-tauri/src/realtime.rs`.
+- Pair the Windows sherpa-onnx-sys lockfile version with the official /MD archive digests in `scripts/windows-sherpa-md.ps1`. The loader needs the same CRT as llama.cpp.

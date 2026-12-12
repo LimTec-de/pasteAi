@@ -2,7 +2,22 @@
   {
     "identifier": "settings",
     "windows": ["dashboard"],
-    "permissions": ["allow-settings", "core:app:allow-version", "shell:allow-open", "clipboard:allow-write-text"]
+    "permissions": [
+      "allow-settings",
+      "core:app:allow-version",
+      "allow-copy-text",
+      {
+        "identifier": "opener:allow-open-url",
+        "allow": [
+          { "url": "https://github.com/LimTec-de/pasteAi" },
+          { "url": "https://github.com/LimTec-de/pasteAi/blob/master/LEGAL.md" },
+          { "url": "https://limtec.de/impressum" },
+          { "url": "https://openai.com/policies/terms-of-use" },
+          { "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3" },
+          { "url": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507" }
+        ]
+      }
+    ]
   },
   {
     "identifier": "overlay",
@@ -12,7 +27,7 @@
   {
     "identifier": "answer",
     "windows": ["answer"],
-    "permissions": ["clipboard:allow-write-text"]
+    "permissions": ["allow-copy-text"]
   },
   {
     "identifier": "status",

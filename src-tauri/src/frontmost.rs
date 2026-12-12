@@ -79,17 +79,17 @@ fn paste_into_frontmost_sync(app: &AppHandle, target: Option<FrontmostTarget>) -
 fn current_frontmost() -> Option<FrontmostTarget> {
     #[cfg(target_os = "macos")]
     {
-        return macos::frontmost_pid().map(FrontmostTarget::MacosPid);
+        macos::frontmost_pid().map(FrontmostTarget::MacosPid)
     }
 
     #[cfg(target_os = "windows")]
     {
-        return windows_front::foreground_hwnd().map(FrontmostTarget::WindowsHwnd);
+        windows_front::foreground_hwnd().map(FrontmostTarget::WindowsHwnd)
     }
 
     #[cfg(target_os = "linux")]
     {
-        return linux_front::active_window().map(FrontmostTarget::LinuxX11Window);
+        linux_front::active_window().map(FrontmostTarget::LinuxX11Window)
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -99,6 +99,8 @@ fn current_frontmost() -> Option<FrontmostTarget> {
 }
 
 fn restore_target(app: &AppHandle, target: Option<FrontmostTarget>) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     match target {
         #[cfg(target_os = "macos")]
         Some(FrontmostTarget::MacosPid(pid)) => {
@@ -124,17 +126,17 @@ fn restore_target(app: &AppHandle, target: Option<FrontmostTarget>) {
 fn post_paste() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        return macos::post_paste();
+        macos::post_paste()
     }
 
     #[cfg(target_os = "windows")]
     {
-        return windows_front::post_paste();
+        windows_front::post_paste()
     }
 
     #[cfg(target_os = "linux")]
     {
-        return linux_front::post_paste();
+        linux_front::post_paste()
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -178,7 +180,7 @@ mod macos {
     pub fn frontmost_pid() -> Option<i32> {
         let workspace = NSWorkspace::sharedWorkspace();
         let app = workspace.frontmostApplication()?;
-        Some(app.processIdentifier() as i32)
+        Some(app.processIdentifier())
     }
 
     pub fn activate_pid(pid: i32) {

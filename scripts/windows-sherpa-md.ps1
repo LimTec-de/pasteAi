@@ -4,12 +4,12 @@ $ErrorActionPreference = "Stop"
 # still auto-downloads /MT (LNK2038 vs llama-cpp-2). Point SHERPA_ONNX_LIB_DIR at MD.
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$cargoToml = Join-Path $repoRoot "src-tauri/Cargo.toml"
-$verMatch = Select-String -Path $cargoToml -Pattern 'sherpa-onnx = \{ version = "([0-9.]+)"'
-if (-not $verMatch) {
-    throw "Could not read sherpa-onnx version from $cargoToml"
+$cargoLock = Join-Path $repoRoot "src-tauri/Cargo.lock"
+$package = Select-String -Path $cargoLock -Pattern '^name = "sherpa-onnx-sys"$' -Context 0,1
+if (@($package).Count -ne 1 -or $package.Context.PostContext[0] -notmatch '^version = "([0-9.]+)"$') {
+    throw "Expected one locked sherpa-onnx-sys version in $cargoLock"
 }
-$ver = $verMatch.Matches[0].Groups[1].Value
+$ver = $Matches[1]
 
 $slug = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq "Arm64") {
     "win-arm64"
@@ -18,37 +18,36 @@ $slug = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture 
 }
 $stem = "sherpa-onnx-v$ver-$slug-static-MD-Release-lib"
 $destRoot = Join-Path $repoRoot "src-tauri/target/sherpa-onnx-prebuilt"
-$markerLib = "sherpa-onnx-c-api.lib"
-
-function Find-LibDir([string]$root) {
-    Get-ChildItem -Path $root -Recurse -File -Filter $markerLib -ErrorAction SilentlyContinue |
-        Select-Object -First 1 |
-        ForEach-Object { $_.DirectoryName }
+$archive = Join-Path $destRoot "$stem.tar.bz2"
+# Digests from https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/v2.0.4
+$sha256 = @{
+    "2.0.4-win-x64" = "c9afb449c896c823fe29fb46d1a7e05fb064258547b3496ad227fad9f8ddaf07"
+    "2.0.4-win-arm64" = "e677ff0d863eaaa0c80ca35944acf92dc3f4ee400a5757ab14dcd817afc461cb"
+}["$ver-$slug"]
+if (-not $sha256) {
+    throw "Missing SHA256 for $stem"
 }
 
-$libDir = $null
-if (Test-Path $destRoot) {
-    $libDir = Find-LibDir $destRoot
-}
-
-if (-not $libDir) {
+if (-not (Test-Path $archive)) {
     New-Item -ItemType Directory -Force -Path $destRoot | Out-Null
-    $archive = Join-Path $destRoot "$stem.tar.bz2"
     $url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$ver/$stem.tar.bz2"
     Write-Host "Downloading $url"
     curl.exe -fL $url -o $archive
     if ($LASTEXITCODE -ne 0) {
         throw "curl failed: $url"
     }
-    tar -xf $archive -C $destRoot
-    if ($LASTEXITCODE -ne 0) {
-        throw "tar failed: $archive"
-    }
-    $libDir = Find-LibDir $destRoot
+}
+if ((Get-FileHash -Path $archive -Algorithm SHA256).Hash -ne $sha256) {
+    throw "SHA256 mismatch for $archive"
+}
+tar -xf $archive -C $destRoot
+if ($LASTEXITCODE -ne 0) {
+    throw "tar failed: $archive"
 }
 
-if (-not $libDir) {
-    throw "Unpacked $stem but did not find $markerLib"
+$libDir = Join-Path $destRoot "$stem/lib"
+if (-not (Test-Path "$libDir/sherpa-onnx-c-api.lib")) {
+    throw "Unpacked $stem but did not find sherpa-onnx-c-api.lib"
 }
 
 $libDir = (Resolve-Path $libDir).Path

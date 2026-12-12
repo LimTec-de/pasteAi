@@ -28,7 +28,7 @@ Credentials are stored in the system credential store. On Linux this requires an
 
 ## Build from source
 
-Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), Rust stable, Node.js and the pnpm version pinned in `package.json`. Local inference also uses CMake and Clang. See the [build workflow](.github/workflows/build.yml) for platform-specific setup.
+Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), Rust stable, Node.js 26 LTS and the pnpm version pinned in `package.json`. Local inference also uses CMake and Clang. See the [build workflow](.github/workflows/build.yml) for platform-specific setup.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -44,6 +44,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo test --locked --manifest-path server/Cargo.toml
 pnpm tauri build --no-bundle
 ```
+
+To test all desktop targets in GitHub Actions, run the [build workflow](.github/workflows/build.yml) with `verify_only` enabled. It runs the native tests and cross-compiles the Intel Mac tests without signing or publishing.
 
 For a private build, the optional `PASTEAI_BASE_URL` build environment variable prefills the HTTPS origin on a fresh install. The manual build workflow exposes it as `server_url`. Anything compiled into the app is public. Leave it empty for public releases. Never put keys in build arguments or frontend variables.
 

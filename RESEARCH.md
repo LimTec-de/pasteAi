@@ -13,11 +13,8 @@
 ## macOS Accessibility for paste — 2026-08-27
 - Cmd+V via `CGEvent` + `kCGHIDEventTap` needs Accessibility, not Input Monitoring. Accessory policy hides TCC dialogs; prompt on main thread after `Regular` + `NSApplication.activate`. Tahoe: `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`
 
-## TypeScript 7 vs svelte-check — 2026-11-09
-- svelte-check 4.7.8 peers `typescript ^5 || ^6` and still has no stable programmatic API for TypeScript 7 (`typescript` 7 as the compiler crashes; `--tsgo` needs both 6 and 7). Stay on `^6.0.3`. https://github.com/sveltejs/language-tools/issues/3063
-
-## pnpm — 2026-11-09
-- npm `latest` is 12.18.0. `packageManager` is that pin. Default `minimumReleaseAge` is 1440 minutes. https://pnpm.io/migration-v11
+## TypeScript 7 vs svelte-check — 2026-12-12
+- [svelte-check 4.7.9](https://registry.npmjs.org/svelte-check/4.7.9) requires the TypeScript 5 or 6 API. Check its peer range before adopting TypeScript 7. https://github.com/sveltejs/language-tools/issues/3063
 
 ## Apple Foundation Models — 2026-08-27
 - `SystemLanguageModel.default` + `LanguageModelSession`. First `respond` loads the model; `prewarm()` is the documented way to hide that. Context 4096. English `Instructions` + other-language prompt may translate; pasteAI uses `You MUST write the edited text in <English name>.` https://developer.apple.com/documentation/foundationmodels
@@ -30,8 +27,8 @@
 ## OpenAI STT dictionary — 2026-08-28
 - `keywords` = spoken terms, not replacement output (don’t send emails). `prompt` = recording context, not a restatement of the task. https://developers.openai.com/api/docs/guides/transcription#improve-transcription-quality
 
-## sherpa-onnx + Parakeet TDT v3 — 2026-11-09
-- Crate 2.0.1 still links static. Windows prebuilt is `/MT`; llama-cpp-2 is `/MD` → `LNK2038`. Override with official `*-static-MD-Release-lib` via `SHERPA_ONNX_LIB_DIR`. https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.1
+## sherpa-onnx + Parakeet TDT v3 — 2026-12-12
+- Crate 2.0.4 links static by default. Windows prebuilt is `/MT`; llama-cpp-2 is `/MD` → `LNK2038`. Override with official `*-static-MD-Release-lib` via `SHERPA_ONNX_LIB_DIR`. https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
 - Model: `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`. 16 kHz. `provider=Some("cpu")`. Leftover `.tar.bz2` = extract unfinished. Truncated encoder → uncaught `Ort::Exception`.
 
 ## llama-cpp-2 + Qwen3-4B GGUF — 2026-11-09

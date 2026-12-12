@@ -1,4 +1,9 @@
 [[permission]]
+identifier = "allow-copy-text"
+description = "Copy a displayed answer or shell helper to the clipboard"
+commands.allow = ["copy_text"]
+
+[[permission]]
 identifier = "allow-settings"
 description = "Manage preferences, prompts, credentials, models and updates"
 commands.allow = [

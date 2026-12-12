@@ -15,51 +15,50 @@ name = "pasteai_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
-serde_json = "1"
+tauri-build = { version = "2.8.0", features = [] }
+serde_json = "1.0.157"
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
-tauri-plugin-shell = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-log = "0.4"
-tauri-plugin-log = "2"
-tauri-plugin-dialog = "2"
-#https://crosscopy.github.io/tauri-plugin-clipboard/
-tauri-plugin-clipboard = "2"
+tauri = { version = "2.13.0", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-opener = "2.7.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+log = "0.4.35"
+tauri-plugin-log = "2.10.2"
+tauri-plugin-dialog = "2.9.0"
+clipboard-rs = { version = "0.3.6", default-features = false }
 keyring = "4.2.0"
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
 tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
-rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
 base64 = "0.23.1"
 regex = "1.13.2"
 uuid = { version = "1.29.3", features = ["v4"] }
 scraper = { version = "0.29.0", default-features = false }
-sherpa-onnx = { version = "2.0.1", default-features = false }
+sherpa-onnx = "2.0.4"
 llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["common"] }
-encoding_rs = "0.8"
-sha2 = "0.11"
-ureq = "3.5.1"
+encoding_rs = "0.8.44"
+sha2 = "0.11.3"
 tar = "0.4.46"
 bzip2 = "0.6.1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-autostart = "2"
-tauri-plugin-single-instance = "2"
-tauri-plugin-updater = "2"
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-single-instance = "2.5.5"
+# The updater shares reqwest's rustls support above. Its own TLS feature would
+# enable a second crypto provider (ring) alongside aws-lc-rs.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["system-proxy", "zip"] }
 tauri-plugin-global-shortcut = "2.4.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSWorkspace", "NSRunningApplication"] }
-core-foundation = "0.10"
-objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventTypes", "CGRemoteOperation"] }
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSApplication", "NSWorkspace", "NSRunningApplication"] }
+core-foundation = "0.10.1"
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGRemoteOperation"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -69,6 +68,3 @@ windows = { version = "0.62", features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 enigo = "0.6.1"
 x11rb = "0.14.0"
-
-[lints.rust]
-unused_variables = "allow"

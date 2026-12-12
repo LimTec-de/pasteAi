@@ -46,9 +46,9 @@ fn not_mac() -> AppleAvailability {
 pub async fn apple_text_availability() -> AppleAvailability {
     #[cfg(target_os = "macos")]
     {
-        return blocking(macos::text_availability)
+        blocking(macos::text_availability)
             .await
-            .unwrap_or_else(join_error);
+            .unwrap_or_else(join_error)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -59,9 +59,9 @@ pub async fn apple_text_availability() -> AppleAvailability {
 pub async fn apple_speech_availability() -> AppleAvailability {
     #[cfg(target_os = "macos")]
     {
-        return blocking(macos::speech_availability)
+        blocking(macos::speech_availability)
             .await
-            .unwrap_or_else(join_error);
+            .unwrap_or_else(join_error)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -72,7 +72,7 @@ pub async fn apple_speech_availability() -> AppleAvailability {
 pub async fn apple_improve(system_prompt: String, text: String) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        return blocking(move || macos::improve(&system_prompt, &text)).await?;
+        blocking(move || macos::improve(&system_prompt, &text)).await?
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -92,7 +92,7 @@ pub async fn apple_dictation_start(
     {
         let language = languages.join(",");
         let device_uid = device_uid.unwrap_or_default();
-        return blocking(move || macos::dictation_start(app, &language, &device_uid)).await?;
+        blocking(move || macos::dictation_start(app, &language, &device_uid)).await?
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -106,7 +106,7 @@ pub async fn apple_dictation_start(
 pub async fn apple_list_input_devices() -> Result<Vec<AudioInputDevice>, String> {
     #[cfg(target_os = "macos")]
     {
-        return blocking(macos::list_input_devices).await?;
+        blocking(macos::list_input_devices).await?
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -117,7 +117,7 @@ pub async fn apple_list_input_devices() -> Result<Vec<AudioInputDevice>, String>
 pub async fn apple_list_speech_languages() -> Result<SpeechLanguageCatalog, String> {
     #[cfg(target_os = "macos")]
     {
-        return blocking(macos::list_speech_languages).await?;
+        blocking(macos::list_speech_languages).await?
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -128,7 +128,7 @@ pub async fn apple_list_speech_languages() -> Result<SpeechLanguageCatalog, Stri
 pub async fn apple_install_speech_language(code: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        return blocking(move || macos::install_speech_language(&code)).await?;
+        blocking(move || macos::install_speech_language(&code)).await?
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -180,7 +180,7 @@ fn fallback_speech_catalog() -> SpeechLanguageCatalog {
 pub async fn apple_dictation_stop() -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        return blocking(macos::dictation_stop).await?;
+        blocking(macos::dictation_stop).await?
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -192,7 +192,7 @@ pub async fn apple_dictation_cancel() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         blocking(macos::dictation_cancel).await?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -5,6 +5,10 @@ use crate::{
     settings::{self, Prompt, Settings},
     windows,
 };
+use clipboard_rs::{
+    Clipboard, ClipboardContent, ClipboardContext, ClipboardHandler, ClipboardWatcher,
+    ClipboardWatcherContext, ContentFormat,
+};
 use regex::Regex;
 use scraper::{ElementRef, Html};
 use serde_json::{json, Value};
@@ -17,7 +21,51 @@ use tauri::{
     async_runtime::{self, spawn, Sender},
     AppHandle, Listener, Manager,
 };
-use tauri_plugin_clipboard::Clipboard;
+
+struct Watcher(Sender<Event>);
+
+impl ClipboardHandler for Watcher {
+    fn on_clipboard_change(&mut self) {
+        if let Err(error) = self.0.try_send(Event::Copy(Instant::now())) {
+            log::error!("Could not queue clipboard change: {error}");
+        }
+    }
+}
+
+fn clipboard(app: &AppHandle) -> std::sync::MutexGuard<'_, ClipboardContext> {
+    app.state::<Mutex<ClipboardContext>>()
+        .inner()
+        .lock()
+        .unwrap()
+}
+
+#[tauri::command]
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    write_output(&app, text, None)
+}
+
+fn write_output(app: &AppHandle, text: String, html: Option<&str>) -> Result<(), String> {
+    // Keep our own writes (including an answer starting with "pasteai:") out of the monitor.
+    let state = monitor(app);
+    let mut state = state.lock().unwrap();
+    let clipboard = clipboard(app);
+    let result = match html {
+        Some(html) => clipboard.set(vec![
+            ClipboardContent::Text(text),
+            ClipboardContent::Html(html.into()),
+        ]),
+        None => clipboard.set_text(text),
+    };
+    state.cooldown = Some(Instant::now() + Duration::from_millis(250));
+    result.map_err(|e| e.to_string())?;
+    // The Windows multi-format writer can skip a failed format and report success.
+    #[cfg(target_os = "windows")]
+    if html.is_some() && !(clipboard.has(ContentFormat::Text) && clipboard.has(ContentFormat::Html))
+    {
+        return Err("Could not write both plain text and HTML to the clipboard.".into());
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 struct Copies {
@@ -85,8 +133,14 @@ fn plain(html: &str) -> String {
     static BREAKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").unwrap());
     let mut output = String::new();
     let doc = Html::parse_fragment(html);
-    let mut pending = vec![*doc.root_element()];
+    let mut pending = vec![Some(*doc.root_element())];
     while let Some(node) = pending.pop() {
+        let Some(node) = node else {
+            if !output.ends_with('\n') {
+                output.push('\n');
+            }
+            continue;
+        };
         if let Some(text) = node.value().as_text() {
             output.push_str(text);
             continue;
@@ -106,8 +160,29 @@ fn plain(html: &str) -> String {
         }
         match element.value().name() {
             "img" => output.push_str(element.attr("alt").unwrap_or_default()),
+            "br" => output.push('\n'),
             "script" | "style" | "head" => (),
-            _ => pending.extend(element.children().rev()),
+            name => {
+                if matches!(
+                    name,
+                    "p" | "div"
+                        | "li"
+                        | "tr"
+                        | "blockquote"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                ) {
+                    if !output.ends_with('\n') {
+                        output.push('\n');
+                    }
+                    pending.push(None); // End of this block.
+                }
+                pending.extend(element.children().rev().map(Some));
+            }
         }
     }
     BREAKS
@@ -167,13 +242,11 @@ pub fn end_dictation(app: &AppHandle) {
 }
 
 pub fn write_dictation(app: &AppHandle, text: &str) -> Result<(), String> {
-    app.state::<Clipboard>().write_text(text.into())?;
-    let now = Instant::now();
-    *monitor(app).lock().unwrap() = Monitor {
-        cooldown: Some(now + Duration::from_millis(250)),
-        learn: Some((now, text.into())),
-        ..Monitor::default()
-    };
+    write_output(app, text.to_owned(), None)?;
+    let state = monitor(app);
+    let mut state = state.lock().unwrap();
+    state.mode = Mode::Idle;
+    state.learn = Some((Instant::now(), text.into()));
     Ok(())
 }
 
@@ -238,7 +311,7 @@ struct Controller {
 }
 
 impl Controller {
-    fn finish(&mut self, app: &AppHandle, wrote: bool) {
+    fn finish(&mut self, app: &AppHandle) {
         self.choosing = None;
         self.job = None;
         if let Some(task) = self.request.take() {
@@ -248,21 +321,22 @@ impl Controller {
         let mut state = state.lock().unwrap();
         if matches!(state.mode, Mode::Text) {
             state.mode = Mode::Idle;
-            state.cooldown = wrote.then(|| Instant::now() + Duration::from_millis(250));
         }
     }
 
     fn copied(&mut self, app: &AppHandle, now: Instant) -> Result<(), String> {
-        let clipboard = app.state::<Clipboard>();
         let state = monitor(app);
         let mut state = state.lock().unwrap();
-        if !matches!(state.mode, Mode::Idle)
-            || state.cooldown.is_some_and(|until| now < until)
-            || !clipboard.has_text()?
-        {
+        if !matches!(state.mode, Mode::Idle) || state.cooldown.is_some_and(|until| now < until) {
             return Ok(());
         }
-        let text = clipboard.read_text()?;
+        let text = {
+            let clipboard = clipboard(app);
+            if !clipboard.has(ContentFormat::Text) {
+                return Ok(());
+            }
+            clipboard.get_text().map_err(|e| e.to_string())?
+        };
         if let Some((at, original)) = &state.learn {
             if now.saturating_duration_since(*at) >= Duration::from_secs(300) {
                 state.learn = None;
@@ -296,10 +370,13 @@ impl Controller {
         if input.text.encode_utf16().count() > 3000 {
             return Err("Text exceeds 3,000 characters.".into());
         }
-        if !prefix && clipboard.has_html()? {
-            let html = clipboard.read_html()?;
-            if !html.trim().is_empty() {
-                input.html = Some(html);
+        if !prefix {
+            let clipboard = clipboard(app);
+            if clipboard.has(ContentFormat::Html) {
+                let html = clipboard.get_html().map_err(|e| e.to_string())?;
+                if !html.trim().is_empty() {
+                    input.html = Some(html);
+                }
             }
         }
         let settings = settings::snapshot(app);
@@ -382,9 +459,9 @@ impl Controller {
                     self.start(app, input, prompt, &extra, settings)?;
                 }
             }
-            Event::Cancelled if self.choosing.is_some() => self.finish(app, false),
+            Event::Cancelled if self.choosing.is_some() => self.finish(app),
             Event::Action(action) => match action.as_str() {
-                "cancel" if self.job.is_some() => self.finish(app, false),
+                "cancel" if self.job.is_some() => self.finish(app),
                 "retry" if self.job.is_some() => self.run(app),
                 "add" | "skip" => {
                     let pairs = std::mem::take(&mut monitor(app).lock().unwrap().suggestions);
@@ -411,16 +488,15 @@ impl Controller {
                 if job.answer {
                     windows::hide(app, "status")?;
                     windows::show(app, "answer", "answer:show", json!({"text": result}))?;
-                    self.finish(app, false);
+                    self.finish(app);
                 } else {
-                    let clipboard = app.state::<Clipboard>();
                     if job.html {
                         let html = unfence(&result);
-                        clipboard.write_html_and_text(html.into(), plain(html))?;
+                        write_output(app, plain(html), Some(html))?;
                     } else {
-                        clipboard.write_text(result)?;
+                        write_output(app, result, None)?;
                     }
-                    self.finish(app, true);
+                    self.finish(app);
                     windows::status(app, json!({"message":"Improved text ready","type":"ok"}))?;
                 }
             }
@@ -432,14 +508,17 @@ impl Controller {
 
 pub fn init(app: &AppHandle) -> Result<(), String> {
     let (tx, mut rx) = async_runtime::channel(64);
+    app.manage(Mutex::new(
+        ClipboardContext::new().map_err(|e| e.to_string())?,
+    ));
+    // The default 500 ms poll interval can merge three copies on macOS and X11.
+    let mut watcher = ClipboardWatcherContext::new_with_interval(Duration::from_millis(50))
+        .map_err(|e| e.to_string())?;
+    watcher.add_handler(Watcher(tx.clone()));
+    app.manage(Mutex::new(watcher.get_shutdown_channel()));
     app.manage(Mutex::new(Monitor::default()));
     app.manage(tx.clone());
-    for name in [
-        "plugin:clipboard://clipboard-monitor/update",
-        "prompt:selected",
-        "prompt:cancelled",
-        "status:action",
-    ] {
+    for name in ["prompt:selected", "prompt:cancelled", "status:action"] {
         let tx = tx.clone();
         app.listen(name, move |event| {
             let payload = || serde_json::from_str::<Value>(event.payload()).unwrap_or_default();
@@ -458,7 +537,7 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
                 "status:action" => {
                     Event::Action(payload()["action"].as_str().unwrap_or_default().into())
                 }
-                _ => Event::Copy(Instant::now()),
+                _ => unreachable!(),
             };
             if let Err(error) = tx.try_send(message) {
                 log::error!("Could not queue clipboard event: {error}");
@@ -470,7 +549,7 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
         let mut controller = Controller::default();
         while let Some(event) = rx.recv().await {
             if let Err(message) = controller.handle(&handle, event).await {
-                controller.finish(&handle, false);
+                controller.finish(&handle);
                 if message.contains("Keys & models")
                     || message == "On-device rewrite model is not installed."
                 {
@@ -483,7 +562,11 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
             }
         }
     });
-    app.state::<Clipboard>().start_monitor(app.clone())
+    std::thread::Builder::new()
+        .name("clipboard".into())
+        .spawn(move || watcher.start_watch())
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -516,6 +599,12 @@ mod tests {
         assert_eq!(parse("PasteAI:  Grüße").unwrap().text, "Grüße");
         assert!(parse("pasteai:grammar: ").is_none());
         assert!(parse("1234567😀").is_none());
+    }
+
+    #[test]
+    fn plain_text_keeps_breaks_and_block_boundaries() {
+        assert_eq!(plain("<p>A<br>B</p><p>C</p>"), "A\nB\nC");
+        assert_eq!(plain("A<div>B<br><br>C</div>D"), "A\nB\n\nC\nD");
     }
 
     #[test]

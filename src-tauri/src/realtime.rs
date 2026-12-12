@@ -51,11 +51,6 @@ pub(crate) async fn transcribe(
     packets: UnboundedReceiver<Vec<u8>>,
 ) -> Result<String, String> {
     let request = request(provider, server_url, key)?;
-    // reqwest and ureq enable different rustls providers. Select one before
-    // tungstenite builds its TLS config, even if this is the first network call.
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    }
     // connect_async performs a single handshake, including for HTTP redirects.
     let (socket, _) = timeout(TIMEOUT, connect_async(request))
         .await

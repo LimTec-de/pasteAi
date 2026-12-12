@@ -4,8 +4,7 @@
     import { invoke } from '@tauri-apps/api/core';
     import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
     import { Window } from '@tauri-apps/api/window';
-    import { open } from '@tauri-apps/plugin-shell';
-    import clipboard from 'tauri-plugin-clipboard-api';
+    import { openUrl } from '@tauri-apps/plugin-opener';
     import { APP_EVENTS, type DashboardOpenPayload } from '../../app/events';
     import { SHELL_INSTALL_COMMANDS } from '../../config';
     import { formatAcceleratorForDisplay, isForbiddenDictateShortcut, keyboardEventToAccelerator } from '../../platform/shortcut';
@@ -153,7 +152,7 @@
 
     async function copyCommand(shell: 'bash' | 'zsh'): Promise<void> {
         try {
-            await clipboard.writeText(SHELL_INSTALL_COMMANDS[shell]);
+            await invoke('copy_text', { text: SHELL_INSTALL_COMMANDS[shell] });
             copied = shell;
             window.clearTimeout(copiedTimer);
             copiedTimer = window.setTimeout(() => copied = '', 1500);
@@ -416,7 +415,7 @@
                 <h2>Project &amp; licenses</h2>
                 <div class="box">
                     {#each links as [label, url]}
-                        <button class="row" on:click={() => open(url).catch(report)}>{label}<Icon name="jump" /></button>
+                        <button class="row" on:click={() => openUrl(url).catch(report)}>{label}<Icon name="jump" /></button>
                     {/each}
                 </div>
 

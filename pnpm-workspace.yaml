@@ -1,8 +1,4 @@
 packages:
   - .
 
-allowBuilds:
-  esbuild: true
-
-overrides:
-  valibot: 1.5.0
+minimumReleaseAge: 1440

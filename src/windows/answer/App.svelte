@@ -2,7 +2,6 @@
     import { invoke } from '@tauri-apps/api/core';
     import { emit } from '@tauri-apps/api/event';
     import { Window } from '@tauri-apps/api/window';
-    import clipboard from 'tauri-plugin-clipboard-api';
     import { onMount, tick } from 'svelte';
     import { APP_EVENTS, type AnswerDisplayPayload, type WindowReadyPayload } from '../../app/events';
     import WindowShell from '../../lib/ui/WindowShell.svelte';
@@ -26,7 +25,7 @@
 
     async function copyAndClose(): Promise<void> {
         if (answerText.length > 0) {
-            await clipboard.writeText(answerText);
+            await invoke('copy_text', { text: answerText });
         }
         await hide();
     }

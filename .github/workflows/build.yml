@@ -3,6 +3,10 @@ name: 'publish'
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Run desktop tests without signing or publishing.
+        type: boolean
+        default: false
       server_url:
         description: Optional public HTTPS origin embedded in this build. Leave empty for official releases.
         type: string
@@ -16,6 +20,8 @@ jobs:
   publish-tauri:
     permissions:
       contents: write
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
     strategy:
       fail-fast: false
       matrix:
@@ -31,13 +37,15 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: install dependencies (ubuntu only)
         if: startsWith(matrix.platform, 'ubuntu-')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils cmake ninja-build clang libclang-dev pkg-config
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxkbcommon-dev patchelf xdg-utils cmake ninja-build clang libclang-dev pkg-config
 
       - name: libclang for bindgen (windows)
         if: startsWith(matrix.platform, 'windows-')
@@ -50,18 +58,25 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "LIBCLANG_PATH=$dir"
 
       - name: Install pnpm and Node
-        uses: pnpm/setup@v2
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          runtime: node@24
+          runtime: node@26.15.0
           cache: true
+          require-lockfile: true
 
-      - name: install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ startsWith(matrix.platform, 'macos-') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Check frontend
+        run: pnpm check
+
+      - name: Install Rust
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Install macOS targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: './src-tauri -> target'
 
@@ -70,10 +85,20 @@ jobs:
         shell: pwsh
         run: ./scripts/windows-sherpa-md.ps1
 
-      - name: Install trusted-signing-cli
-        run: cargo install trusted-signing-cli
+      - name: Test desktop without signing
+        if: inputs.verify_only
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          pnpm build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib ${{ matrix.args }} ${{ contains(matrix.args, 'x86_64-apple-darwin') && '--no-run' || '' }}
 
-      - uses: tauri-apps/tauri-action@v1
+      - name: Install trusted-signing-cli
+        if: runner.os == 'Windows' && !inputs.verify_only
+        run: cargo install trusted-signing-cli --version 0.11.0 --locked
+
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        if: ${{ !inputs.verify_only }}
         env:
           PASTEAI_BASE_URL: ${{ inputs.server_url }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -81,7 +106,6 @@ jobs:
           ENABLE_CODE_SIGNING: ${{ secrets.APPLE_DEV_ID_APP_CERTIFICATE }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_DEV_ID_APP_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_ID_APP_CERTIFICATE_PASSWORD }}
-          #APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

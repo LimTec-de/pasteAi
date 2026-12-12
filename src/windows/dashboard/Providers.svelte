@@ -26,7 +26,7 @@
 
     $: firstConnection = !settings.hasOpenaiKey && !settings.hasServerKey;
     $: models = [
-        { name: 'Parakeet', detail: 'Speech recognition · 660 MB', status: localSpeech, download: installLocalStt },
+        { name: 'Parakeet', detail: 'Speech recognition · 487 MB download', status: localSpeech, download: installLocalStt },
         { name: 'Qwen3', detail: 'Text editing · 2.5 GB download · 4 GB RAM', status: localText, download: installLocalLlm }
     ];
 
