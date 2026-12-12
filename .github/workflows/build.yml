@@ -81,6 +81,15 @@ jobs:
           key: ${{ matrix.args }}-${{ hashFiles('.cargo/config.toml') }}
           workspaces: './src-tauri -> target'
 
+      - name: Remove empty Sherpa library directories restored from cache
+        if: runner.os != 'Windows'
+        run: |
+          # rust-cache strips the archives, but sherpa-onnx-sys treats any lib directory as installed.
+          cache=src-tauri/target/sherpa-onnx-prebuilt
+          if [ -d "$cache" ]; then
+            find "$cache" -type d -name lib -empty -print -delete
+          fi
+
       - name: sherpa-onnx Windows MD CRT
         if: startsWith(matrix.platform, 'windows-')
         shell: pwsh
