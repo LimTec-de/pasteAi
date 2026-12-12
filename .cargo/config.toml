@@ -1,2 +1,4 @@
 [env]
 MACOSX_DEPLOYMENT_TARGET = { value = "13.0", force = true }
+# Match sherpa-onnx's static x64 archive. Mixing libstdc++ ABIs can crash std::regex.
+CXXFLAGS_x86_64_unknown_linux_gnu = "-D_GLIBCXX_USE_CXX11_ABI=0"

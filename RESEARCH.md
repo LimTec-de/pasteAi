@@ -29,6 +29,7 @@
 
 ## sherpa-onnx + Parakeet TDT v3 — 2026-12-12
 - Crate 2.0.4 links static by default. Windows prebuilt is `/MT`; llama-cpp-2 is `/MD` → `LNK2038`. Override with official `*-static-MD-Release-lib` via `SHERPA_ONNX_LIB_DIR`. https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
+- Linux static libraries in 2.0.4 use the old libstdc++ string ABI on x64 and the new ABI on ARM64. Match llama.cpp per architecture in `.cargo/config.toml`. Mixed `std::regex` scanner symbols can cause `std::bad_alloc` during static initialization. [GCC 118408](https://gcc.gnu.org/pipermail/gcc-bugs/2025-January/895749.html).
 - Model: `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`. 16 kHz. `provider=Some("cpu")`. Leftover `.tar.bz2` = extract unfinished. Truncated encoder → uncaught `Ort::Exception`.
 
 ## llama-cpp-2 + Qwen3-4B GGUF — 2026-12-12

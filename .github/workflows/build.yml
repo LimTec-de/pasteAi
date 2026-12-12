@@ -78,6 +78,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ matrix.args }}-${{ hashFiles('.cargo/config.toml') }}
           workspaces: './src-tauri -> target'
 
       - name: sherpa-onnx Windows MD CRT
@@ -93,6 +94,12 @@ jobs:
         run: |
           pnpm build
           cargo test --locked --manifest-path src-tauri/Cargo.toml --lib ${{ matrix.args }} ${{ contains(matrix.args, 'x86_64-apple-darwin') && '--no-run' || '' }}
+
+      - name: Check that llama.cpp matches the sherpa-onnx Linux x64 ABI
+        if: inputs.verify_only && runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          find src-tauri/target -path '*llama-cpp-sys-2*/out/build/CMakeCache.txt' \
+            -exec grep '^CMAKE_CXX_FLAGS:' {} + | grep -F -- '-D_GLIBCXX_USE_CXX11_ABI=0'
 
       - name: Trace native Linux startup on test failure
         if: failure() && runner.os == 'Linux' && steps.desktop-tests.outcome == 'failure'
