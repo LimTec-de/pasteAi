@@ -2,6 +2,8 @@
 
 A stateless Rust service for private deployments. When the desktop uses this server, rewrite requests, dictation hints and microphone audio pass through it to OpenAI. The OpenAI key stays on the server. The service has no accounts, database, billing, or request logging.
 
+The [Rust builder](https://hub.docker.com/_/rust) and [Google Distroless runtime](https://github.com/GoogleContainerTools/distroless) both use Debian 13 for ABI compatibility. The `cc` image supplies glibc, `libgcc_s` and CA certificates without a shell or package manager. The server runs as UID/GID 65532 and supports a read-only root filesystem. Multi-architecture digests pin both images across amd64 and arm64.
+
 ## Run your own server
 
 1. Generate a separate random key for each trusted client and store the original in a password manager. Give the client this key. Compute its SHA-256 digest without a trailing newline.
