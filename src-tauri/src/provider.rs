@@ -35,6 +35,7 @@ fn read_result(status: StatusCode, data: &Value, pointer: &str) -> Result<String
 }
 
 async fn post(
+    app: &AppHandle,
     settings: &Settings,
     provider: &str,
     path: &str,
@@ -46,12 +47,12 @@ async fn post(
         "pasteai" => format!("{}/api/v1", settings.server_url),
         _ => return Err("Unknown remote provider.".to_owned()),
     };
-    let key = settings::key(settings, provider).await?;
+    let key = settings::key(app, settings, provider).await?;
     let response = HTTP
         .as_ref()
         .map_err(Clone::clone)?
         .post(format!("{base}/{path}"))
-        .bearer_auth(key)
+        .bearer_auth(key.as_str())
         .json(&body)
         .send()
         .await
@@ -76,6 +77,7 @@ pub async fn improve(
         "local" => local_llm::local_llm_improve(app.clone(), prompt.into(), text.into()).await?,
         "openai" => {
             post(
+                app,
                 settings,
                 provider,
                 "chat/completions",
@@ -93,6 +95,7 @@ pub async fn improve(
         }
         "pasteai" => {
             post(
+                app,
                 settings,
                 provider,
                 "improve",

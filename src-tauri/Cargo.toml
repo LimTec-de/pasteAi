@@ -1,6 +1,6 @@
 [package]
 name = "pasteAI"
-version = "1.0.0"
+version = "1.0.1"
 description = "AI powered clipboard improvement tool"
 authors = ["Sebastian Igerl"]
 edition = "2021"
@@ -28,6 +28,7 @@ tauri-plugin-log = "2.10.2"
 tauri-plugin-dialog = "2.9.0"
 clipboard-rs = { version = "0.3.6", default-features = false }
 keyring = "4.2.0"
+zeroize = "1.9.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
 tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }

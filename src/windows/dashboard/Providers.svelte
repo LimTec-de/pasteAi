@@ -85,7 +85,7 @@
 }} />
 
 <h1>Keys &amp; models</h1>
-<p>One key can cover both tasks. Change providers anytime in Improve text and Dictation.</p>
+<p>One key can cover both tasks. Your system may ask for permission the first time pasteAI uses a saved key after launch.</p>
 <h2>Connections</h2>
 <div class="box">
     <details bind:open={openaiOpen}>

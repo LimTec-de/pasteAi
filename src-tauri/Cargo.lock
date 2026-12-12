@@ -3258,7 +3258,7 @@ dependencies = [
 
 [[package]]
 name = "pasteAI"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.1",
  "bzip2 0.6.1",
@@ -3294,6 +3294,7 @@ dependencies = [
  "uuid",
  "windows 0.101.0",
  "x11rb 0.14.0",
+ "zeroize",
 ]
 
 [[package]]

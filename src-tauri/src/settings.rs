@@ -9,9 +9,10 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
-    sync::{LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex},
 };
 use tauri::{AppHandle, Emitter, Manager};
+use zeroize::Zeroizing;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -219,12 +220,29 @@ fn server_origin(input: &str) -> Result<String, String> {
     Ok(url.origin().ascii_serialization())
 }
 
+// Keep the production service and file compatible with installed versions.
+const fn profile(dev: bool) -> (&'static str, &'static str) {
+    if dev {
+        ("com.pasteai.app.dev", "pastai-dev.json")
+    } else {
+        ("com.pasteai.app", "pastai.json")
+    }
+}
+
+const PROFILE: (&str, &str) = profile(cfg!(debug_assertions) || tauri::is_dev());
+
 fn credential(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new("com.pasteai.app", account)
+    keyring::Entry::new(PROFILE.0, account)
         .map_err(|e| format!("Cannot access the system keychain: {e}"))
 }
 
-fn save_key(account: &str, key: &str) -> Result<(), String> {
+fn read_key(account: &str) -> Result<String, String> {
+    credential(account)?
+        .get_password()
+        .map_err(|e| format!("Cannot read your key in Keys & models: {e}"))
+}
+
+fn write_key(account: &str, key: &str) -> Result<(), String> {
     let entry = credential(account)?;
     if key.is_empty() {
         return match entry.delete_credential() {
@@ -232,37 +250,76 @@ fn save_key(account: &str, key: &str) -> Result<(), String> {
             Err(e) => Err(format!("Cannot delete key: {e}")),
         };
     }
-    if !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err("The key must not contain whitespace or control characters.".into());
-    }
     entry
         .set_password(key)
-        .map_err(|e| format!("Cannot save key: {e}"))?;
-    if entry.get_password().as_deref().ok() != Some(key) {
-        return Err("Could not verify the saved key.".into());
-    }
-    Ok(())
+        .map_err(|e| format!("Cannot save key: {e}"))
 }
 
-pub async fn key(settings: &Settings, provider: &str) -> Result<String, String> {
-    let account = match provider {
-        "openai" if settings.has_openai_key => "openai".to_owned(),
-        "openai" => return Err("Add your OpenAI key in Keys & models.".into()),
-        "pasteai" if settings.has_server_key => server_origin(&settings.server_url)?,
-        _ => return Err("Configure your server URL and access key in Keys & models.".into()),
-    };
-    tauri::async_runtime::spawn_blocking(move || {
-        credential(&account)?
-            .get_password()
-            .map_err(|e| format!("Cannot read your key in Keys & models: {e}"))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+type Secret = Arc<Zeroizing<String>>;
+
+// Separate from serializable Settings. Serialize first reads and writes so a
+// concurrent request cannot cause a second prompt or restore a removed key.
+#[derive(Default)]
+struct SessionKeys(Mutex<HashMap<String, Secret>>);
+
+impl SessionKeys {
+    fn get(
+        &self,
+        account: String,
+        read: impl FnOnce(&str) -> Result<String, String>,
+    ) -> Result<Secret, String> {
+        let mut keys = self.0.lock().unwrap();
+        if let Some(key) = keys.get(&account) {
+            return Ok(key.clone());
+        }
+        let key = Arc::new(Zeroizing::new(read(&account)?));
+        keys.insert(account, key.clone());
+        Ok(key)
+    }
+
+    fn save(
+        &self,
+        account: &str,
+        value: &str,
+        write: impl FnOnce(&str, &str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !value.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("The key must not contain whitespace or control characters.".into());
+        }
+        let mut keys = self.0.lock().unwrap();
+        keys.remove(account);
+        write(account, value)?;
+        if !value.is_empty() {
+            keys.insert(
+                account.to_owned(),
+                Arc::new(Zeroizing::new(value.to_owned())),
+            );
+        }
+        Ok(())
+    }
+}
+
+fn key_account(settings: &Settings, provider: &str) -> Result<String, String> {
+    match provider {
+        "openai" if settings.has_openai_key => Ok("openai".to_owned()),
+        "openai" => Err("Add your OpenAI key in Keys & models.".into()),
+        "pasteai" if settings.has_server_key => server_origin(&settings.server_url),
+        _ => Err("Configure your server URL and access key in Keys & models.".into()),
+    }
+}
+
+pub async fn key(app: &AppHandle, settings: &Settings, provider: &str) -> Result<Secret, String> {
+    let account = key_account(settings, provider)?;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || app.state::<Store>().keys.get(account, read_key))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 struct Store {
     path: PathBuf,
     settings: Mutex<Settings>,
+    keys: SessionKeys,
 }
 
 impl Store {
@@ -273,9 +330,24 @@ impl Store {
             .and_then(|_| fs::rename(&temp, &self.path))
             .map_err(|e| e.to_string())
     }
+
+    fn commit(&self, current: &mut Settings, next: Settings) -> Result<Option<String>, String> {
+        if let Err(error) = self.persist(&next) {
+            if next.has_server_key && next.server_url != current.server_url {
+                self.keys.0.lock().unwrap().remove(&next.server_url);
+            }
+            return Err(error);
+        }
+        let previous = std::mem::replace(current, next);
+        // Keep the old credential until the new server is on disk.
+        Ok((previous.has_server_key
+            && current.has_server_key
+            && previous.server_url != current.server_url)
+            .then_some(previous.server_url))
+    }
 }
 
-fn load(mut raw: Value) -> Result<Settings, String> {
+fn load(mut raw: Value, keys: &SessionKeys) -> Result<Settings, String> {
     let data = raw.as_object_mut().ok_or("Invalid settings file")?;
     for (old, new) in [
         ("llm_type", "llmType"),
@@ -314,7 +386,14 @@ fn load(mut raw: Value) -> Result<Settings, String> {
         .map(str::trim)
         .filter(|k| !k.is_empty())
     {
-        save_key("openai", key)?;
+        keys.save("openai", key, |account, value| {
+            write_key(account, value)?;
+            // Verify migration before removing the legacy copy from disk.
+            if Zeroizing::new(read_key(account)?).as_str() != value {
+                return Err("Could not verify the saved key.".into());
+            }
+            Ok(())
+        })?;
         settings.has_openai_key = true;
     }
     Ok(settings)
@@ -323,16 +402,18 @@ fn load(mut raw: Value) -> Result<Settings, String> {
 pub fn init(app: &AppHandle) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join("pastai.json");
+    let path = dir.join(PROFILE.1);
     let raw = match fs::read(&path) {
         Ok(data) => serde_json::from_slice(&data).map_err(|e| format!("Invalid settings: {e}"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(e) => return Err(e.to_string()),
     };
-    let settings = load(raw)?;
+    let keys = SessionKeys::default();
+    let settings = load(raw, &keys)?;
     let store = Store {
         path,
         settings: Mutex::new(settings),
+        keys,
     };
     store.persist(&store.settings.lock().unwrap())?;
     app.manage(store);
@@ -379,8 +460,8 @@ fn change<T>(
         || current.builtin_output_modes != next.builtin_output_modes
         || current.builtin_ask_for_context != next.builtin_ask_for_context;
     let local = next.llm_type == "local";
-    store.persist(&next)?;
-    *current = next;
+    let replaced_server = store.commit(&mut current, next)?;
+    let cleanup = replaced_server.map(|old| store.keys.save(&old, "", write_key));
     drop(current);
     if provider_changed {
         warmup(app, local);
@@ -399,6 +480,11 @@ fn change<T>(
         (),
     )
     .map_err(|e| e.to_string())?;
+    if let Some(Err(error)) = cleanup {
+        return Err(format!(
+            "Server changed, but the previous key could not be removed. {error}"
+        ));
+    }
     Ok(result)
 }
 
@@ -464,9 +550,12 @@ pub async fn delete_prompt(app: AppHandle, id: u64) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn save_openai_key(app: AppHandle, key: String) -> Result<(), String> {
+    let key = Zeroizing::new(key);
     tauri::async_runtime::spawn_blocking(move || {
         change(&app, |settings| {
-            save_key("openai", key.trim())?;
+            app.state::<Store>()
+                .keys
+                .save("openai", key.trim(), write_key)?;
             settings.has_openai_key = !key.trim().is_empty();
             Ok(())
         })
@@ -477,8 +566,10 @@ pub async fn save_openai_key(app: AppHandle, key: String) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn save_server(app: AppHandle, url: String, key: String) -> Result<(), String> {
+    let key = Zeroizing::new(key);
     tauri::async_runtime::spawn_blocking(move || {
         change(&app, |settings| {
+            let store = app.state::<Store>();
             let url = if url.trim().is_empty() && key.trim().is_empty() {
                 String::new()
             } else {
@@ -488,10 +579,10 @@ pub async fn save_server(app: AppHandle, url: String, key: String) -> Result<(),
                 server_origin(&url)?
             };
             if !url.is_empty() {
-                save_key(&url, key.trim())?;
+                store.keys.save(&url, key.trim(), write_key)?;
             }
-            if settings.has_server_key && settings.server_url != url {
-                save_key(&settings.server_url, "")?;
+            if settings.has_server_key && url.is_empty() {
+                store.keys.save(&settings.server_url, "", write_key)?;
             }
             settings.has_server_key = !url.is_empty();
             settings.server_url = url;
@@ -505,6 +596,134 @@ pub async fn save_server(app: AppHandle, url: String, key: String) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn load(raw: Value) -> Result<Settings, String> {
+        super::load(raw, &SessionKeys::default())
+    }
+
+    #[test]
+    fn development_keeps_both_keys_and_settings_separate_from_installed_apps() {
+        assert_eq!(profile(false), ("com.pasteai.app", "pastai.json"));
+        assert_ne!(profile(true).0, profile(false).0);
+        assert_ne!(profile(true).1, profile(false).1);
+    }
+
+    #[test]
+    fn dictation_and_cleanup_share_one_read_per_origin_and_session() {
+        let keys = SessionKeys::default();
+        let mut s = Settings {
+            has_openai_key: true,
+            has_server_key: true,
+            server_url: "https://EXAMPLE.org:443/".into(),
+            dictation_provider: "pasteai".into(),
+            llm_type: "pasteai".into(),
+            ..Default::default()
+        };
+        let audio = key_account(&s, &s.dictation_provider).unwrap();
+        assert_eq!(audio, "https://example.org");
+        keys.get(audio.clone(), |_| Ok("server".into())).unwrap();
+        let direct = key_account(&s, "openai").unwrap();
+        assert_eq!(
+            keys.get(direct, |_| Ok("direct".into())).unwrap().as_str(),
+            "direct"
+        );
+        s.server_url = "https://example.org".into();
+        let cleanup = key_account(&s, &s.llm_type).unwrap();
+        assert_eq!(
+            keys.get(cleanup, |_| panic!("second read"))
+                .unwrap()
+                .as_str(),
+            "server"
+        );
+        s.server_url = "https://example.org:9443".into();
+        let other = key_account(&s, "pasteai").unwrap();
+        assert!(keys.get(other, |_| Err("no key".into())).is_err());
+        s.has_server_key = false;
+        assert!(key_account(&s, "pasteai").is_err());
+        assert!(SessionKeys::default()
+            .get(audio, |_| Err("locked".into()))
+            .is_err());
+    }
+
+    #[test]
+    fn simultaneous_requests_read_the_keychain_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let keys = SessionKeys::default();
+        let reads = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    keys.get("openai".into(), |_| {
+                        reads.fetch_add(1, Ordering::Relaxed);
+                        Ok("key".into())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(reads.into_inner(), 1);
+    }
+
+    #[test]
+    fn saving_replaces_the_session_key_and_removal_clears_it() {
+        let keys = SessionKeys::default();
+        let account = "openai";
+        assert!(keys.get(account.into(), |_| Err("denied".into())).is_err());
+        keys.get(account.into(), |_| Ok("old".into())).unwrap();
+        keys.save(account, "new", |_, _| Ok(())).unwrap();
+        assert!(keys.save(account, "bad key", |_, _| panic!()).is_err());
+        assert_eq!(
+            keys.get(account.into(), |_| panic!("read after save"))
+                .unwrap()
+                .as_str(),
+            "new"
+        );
+        keys.save(account, "", |_, _| Ok(())).unwrap();
+        assert!(keys.get(account.into(), |_| Err("deleted".into())).is_err());
+        keys.save(account, "saved", |_, _| Ok(())).unwrap();
+        assert!(keys
+            .save(account, "unsaved", |_, _| Err("failed".into()))
+            .is_err());
+        assert!(keys.get(account.into(), |_| Err("locked".into())).is_err());
+    }
+
+    #[test]
+    fn server_switch_retires_the_old_key_only_after_persisting_the_new_origin() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let old = "https://old.example.org";
+        let new = "https://new.example.org";
+        let store = Store {
+            path: dir.join("settings.json"),
+            settings: Mutex::new(Settings {
+                server_url: old.into(),
+                has_server_key: true,
+                ..Default::default()
+            }),
+            keys: SessionKeys::default(),
+        };
+        let mut current = store.settings.lock().unwrap();
+        let mut next = current.clone();
+        next.server_url = new.into();
+        store.keys.save(old, "old", |_, _| Ok(())).unwrap();
+        store.keys.save(new, "new", |_, _| Ok(())).unwrap();
+        assert!(store.commit(&mut current, next.clone()).is_err());
+        assert_eq!(current.server_url, old);
+        assert!(store.keys.get(old.into(), |_| panic!()).is_ok());
+        assert!(store
+            .keys
+            .get(new.into(), |_| Err("missing".into()))
+            .is_err());
+
+        fs::create_dir(&dir).unwrap();
+        assert_eq!(
+            store.commit(&mut current, next).unwrap().as_deref(),
+            Some(old)
+        );
+        assert_eq!(current.server_url, new);
+        fs::remove_file(store.path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn new_installation_requires_explicit_credentials() {
         let s = load(json!({})).unwrap();

@@ -452,7 +452,7 @@ impl Controller {
             let (prompt, keywords) =
                 dictionary::transcription(&s.dictate_vocabulary, &s.dictate_replacements);
             let session = provider::transcription_session(&s.dictate_languages, &prompt, &keywords);
-            let result = match settings::key(&s, &s.dictation_provider).await {
+            let result = match settings::key(&app, &s, &s.dictation_provider).await {
                 Ok(key) => {
                     realtime::transcribe(&s.dictation_provider, &s.server_url, &key, session, rx)
                         .await

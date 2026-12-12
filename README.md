@@ -17,7 +17,7 @@ Public builds start without a pasteAI server address or credentials. There is no
 
 To use only your server for remote processing, select **Self-hosted server** for both tasks. One personal key covers rewriting, speech recognition and cleanup. A server dictation ends automatically after ten minutes. The operator must authorize each key. Knowing the address alone grants no access. Check who operates the server before sharing data with it.
 
-Credentials are stored in the system credential store. On Linux this requires an available Secret Service. Switching providers is explicit. A failed request never selects a different provider.
+pasteAI saves keys in the system credential store. On Linux this requires an available Secret Service. After the first successful read, pasteAI reuses that key in memory until you quit. Changes in **Keys & models** take effect immediately. If you edit a key outside pasteAI, quit and reopen the app. A failed request never selects a different provider.
 
 ## Use pasteAI
 
@@ -35,7 +35,7 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-The desktop uses Rust for clipboard monitoring, provider connections, shortcuts, settings, dictation and tray controls. Svelte renders five windows and captures microphone audio. The standalone [Rust server](server/) has its own Cargo lockfile and container build.
+Development builds keep settings and saved keys separate from the installed release. The desktop uses Rust for clipboard monitoring, provider connections, shortcuts, settings, dictation and tray controls. Svelte renders five windows and captures microphone audio. The standalone [Rust server](server/) has its own Cargo lockfile and container build.
 
 ```sh
 pnpm check
