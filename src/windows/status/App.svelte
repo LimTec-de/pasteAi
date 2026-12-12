@@ -1,10 +1,10 @@
 <script lang="ts">
-    import { emitTo } from '@tauri-apps/api/event';
-    import { LogicalSize, Window } from '@tauri-apps/api/window';
+    import { emit, emitTo } from '@tauri-apps/api/event';
+    import { invoke } from '@tauri-apps/api/core';
+    import { Window } from '@tauri-apps/api/window';
     import { onMount, tick } from 'svelte';
     import { APP_EVENTS, type StatusActionPayload, type WindowReadyPayload } from '../../app/events';
     import type { StatusDisplayPayload, StatusType } from '../../domain/types';
-    import { centerWindowOnCursorMonitor } from '../../platform/window-placement';
 
     const RETRY_VISIBLE_AFTER_MS = 4000;
 
@@ -19,8 +19,7 @@
     let currentPayload: StatusDisplayPayload = {
         message: '',
         type: 'info',
-        autohide: true,
-        allowHtml: false
+        autohide: true
     };
     let isVisible = false;
     let hideTimeout: number | null = null;
@@ -34,13 +33,15 @@
     $: hasActions = (currentPayload.actions?.length ?? 0) > 0;
     $: isWorking = currentPayload.type === 'working';
     $: isCancellable = Boolean(currentPayload.cancellable);
-    $: isRetryable = Boolean(currentPayload.retryable);
+    $: isRetryable = currentPayload.retryRecordingId != null;
     $: hasDetail = Boolean(currentPayload.detail);
     $: hasControls = isCancellable || isRetryable || hasDetail;
     $: showRetry = isRetryable || (isCancellable && elapsedSeconds * 1000 >= RETRY_VISIBLE_AFTER_MS);
-    $: toastTitle = isWorking ? 'Currently improving' : undefined;
 
     async function display(payload: StatusDisplayPayload): Promise<void> {
+        if (currentPayload.retryRecordingId !== payload.retryRecordingId) {
+            recordingAction(APP_EVENTS.DICTATE_CANCEL);
+        }
         const payloadHasActions = (payload.actions?.length ?? 0) > 0;
         if (isVisible && hasActions && !actionSent) {
             await sendAction('skip');
@@ -50,7 +51,6 @@
         detailOpen = false;
         currentPayload = {
             autohide: true,
-            allowHtml: false,
             cancellable: false,
             ...payload
         };
@@ -114,7 +114,7 @@
         }
 
         actionSent = true;
-        await emitTo('main', APP_EVENTS.STATUS_ACTION, { action });
+        await emit(APP_EVENTS.STATUS_ACTION, { action });
     }
 
     async function handleAction(action: 'add' | 'skip'): Promise<void> {
@@ -127,20 +127,29 @@
         await hide();
     }
 
+    function recordingAction(event: typeof APP_EVENTS.DICTATE_RETRY | typeof APP_EVENTS.DICTATE_CANCEL): void {
+        if (!isVisible || actionSent || currentPayload.retryRecordingId == null) {
+            return;
+        }
+        actionSent = true;
+        void emitTo({ kind: 'App' }, event, currentPayload.retryRecordingId);
+    }
+
     async function handleCancel(): Promise<void> {
         if (isCancellable) {
-            await emitTo('main', APP_EVENTS.STATUS_ACTION, { action: 'cancel' });
+            await emit(APP_EVENTS.STATUS_ACTION, { action: 'cancel' });
         }
         await hide();
     }
 
     async function handleRetry(): Promise<void> {
-        await emitTo('main', APP_EVENTS.STATUS_ACTION, { action: 'retry' });
         if (isRetryable) {
+            recordingAction(APP_EVENTS.DICTATE_RETRY);
             await hide();
             return;
         }
 
+        await emit(APP_EVENTS.STATUS_ACTION, { action: 'retry' });
         startElapsed();
         await tick();
         await resizeWindow();
@@ -158,7 +167,12 @@
     }
 
     async function hide(): Promise<void> {
+        recordingAction(APP_EVENTS.DICTATE_CANCEL);
         stopElapsed();
+        if (hideTimeout !== null) {
+            window.clearTimeout(hideTimeout);
+            hideTimeout = null;
+        }
         isVisible = false;
         await Window.getCurrent().hide();
     }
@@ -169,15 +183,7 @@
         }
 
         const rect = toastElement.getBoundingClientRect();
-        const maxHeight = hasActions || detailOpen ? 360 : 204;
-        const statusWindow = Window.getCurrent();
-        await statusWindow.setSize(
-            new LogicalSize(
-                Math.min(Math.max(rect.width + 26, 344), 544),
-                Math.min(Math.max(rect.height + 26, 96), maxHeight)
-            )
-        );
-        await centerWindowOnCursorMonitor(statusWindow);
+        await invoke('resize_status', { width: rect.width + 24, height: Math.ceil(rect.height) + 24 });
     }
 
     onMount(() => {
@@ -193,7 +199,7 @@
             });
 
             const payload: WindowReadyPayload = { windowId: 'status' };
-            await emitTo('main', APP_EVENTS.WINDOW_READY, payload);
+            await emit(APP_EVENTS.WINDOW_READY, payload);
         })();
 
         return () => {
@@ -213,101 +219,42 @@
     bind:this={toastElement}
     role="status"
     aria-live="polite"
-    title={toastTitle}
 >
-    <div class="status-toast__accent"></div>
-    <div class="status-toast__icon">
-        {#if isWorking}
-            <span class="status-toast__spinner" aria-hidden="true"></span>
-        {:else}
-            {statusCopy.icon}
-        {/if}
+    <div class="status-icon" aria-hidden="true">
+        {#if isWorking}<span class="spinner"></span>{:else}{statusCopy.icon}{/if}
     </div>
-    <div class="status-toast__body">
-        <div class="status-toast__header">
-            <div class="status-toast__label">{statusCopy.label}</div>
-            {#if isWorking}
-                <span class="status-toast__elapsed">{elapsedSeconds}s</span>
-            {/if}
-            {#if hasControls}
-                <div class="status-toast__controls">
-                    {#if hasDetail}
-                        <button
-                            type="button"
-                            class="status-toast__icon-btn"
-                            title="Details"
-                            aria-label="Details"
-                            aria-expanded={detailOpen}
-                            on:click={() => void toggleDetail()}
-                        >
-                            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                                <path
-                                    fill="currentColor"
-                                    d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8zm8-3.25a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zM7.25 6.5h1.5v5.5h-1.5z"
-                                />
-                            </svg>
-                        </button>
-                    {/if}
-                    {#if showRetry}
-                        <button
-                            type="button"
-                            class="status-toast__icon-btn"
-                            title="Retry"
-                            aria-label="Retry"
-                            on:click={() => void handleRetry()}
-                        >
-                            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                                <path
-                                    fill="currentColor"
-                                    d="M8 3a5 5 0 1 0 4.55 3.03.75.75 0 1 1 1.36-.64A6.5 6.5 0 1 1 8 1.5V.28a.25.25 0 0 1 .4-.2l2.2 1.47a.25.25 0 0 1 0 .4L8.4 3.42A.25.25 0 0 1 8 3.22V3z"
-                                />
-                            </svg>
-                        </button>
-                    {/if}
-                    <button
-                        type="button"
-                        class="status-toast__icon-btn"
-                        title={isCancellable ? 'Cancel' : 'Close'}
-                        aria-label={isCancellable ? 'Cancel' : 'Close'}
-                        on:click={() => void handleCancel()}
-                    >
-                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                            <path
-                                fill="currentColor"
-                                d="M3.22 3.22a.75.75 0 0 1 1.06 0L8 6.94l3.72-3.72a.75.75 0 1 1 1.06 1.06L9.06 8l3.72 3.72a.75.75 0 1 1-1.06 1.06L8 9.06l-3.72 3.72a.75.75 0 1 1-1.06-1.06L6.94 8 3.22 4.28a.75.75 0 0 1 0-1.06z"
-                            />
-                        </svg>
-                    </button>
-                </div>
-            {/if}
+    <div class="status-content">
+        <div class="status-heading">
+            <strong>{statusCopy.label}</strong>
+            {#if isWorking}<span>{elapsedSeconds}s</span>{/if}
         </div>
-        <div class="status-toast__message">
-            {#if currentPayload.allowHtml}
-                {@html currentPayload.message}
-            {:else}
-                {currentPayload.message}
-            {/if}
-        </div>
+        <div class="status-message">{currentPayload.message}</div>
         {#if detailOpen && currentPayload.detail}
-            <pre class="status-toast__detail">{currentPayload.detail}</pre>
+            <pre>{currentPayload.detail}</pre>
         {/if}
-        {#if currentPayload.pairs && currentPayload.pairs.length > 0}
-            <ul class="status-toast__pairs">
+        {#if currentPayload.pairs?.length}
+            <ul>
                 {#each currentPayload.pairs as pair}
-                    <li><span>{pair.from}</span> → <strong>{pair.to}</strong></li>
+                    <li>{pair.from} → <strong>{pair.to}</strong></li>
                 {/each}
             </ul>
         {/if}
-        {#if currentPayload.actions && currentPayload.actions.length > 0}
-            <div class="status-toast__actions">
-                {#each currentPayload.actions as action}
-                    <button
-                        type="button"
-                        class={action.id === 'add' ? 'status-toast__action status-toast__action--primary' : 'status-toast__action'}
-                        on:click={() => void handleAction(action.id)}
-                    >
-                        {action.label}
+        {#if hasControls || currentPayload.actions?.length}
+            <div class="actions">
+                {#if hasDetail}
+                    <button aria-expanded={detailOpen} on:click={toggleDetail}>Details</button>
+                {/if}
+                {#if hasControls}
+                    <button class="app-button" on:click={handleCancel}>
+                        {isCancellable ? currentPayload.cancelLabel || 'Cancel' : 'Close'}
                     </button>
+                {/if}
+                {#if showRetry}
+                    <button class="app-button app-button--primary" on:click={handleRetry}>Retry</button>
+                {/if}
+                {#each currentPayload.actions ?? [] as action}
+                    <button class="app-button" class:app-button--primary={action.id === 'add'}
+                        on:click={() => handleAction(action.id)}>{action.label}</button>
                 {/each}
             </div>
         {/if}

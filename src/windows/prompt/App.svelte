@@ -1,45 +1,37 @@
 <script lang="ts">
     import { invoke } from '@tauri-apps/api/core';
-    import { emitTo } from '@tauri-apps/api/event';
+    import { emit, emitTo } from '@tauri-apps/api/event';
     import { Window } from '@tauri-apps/api/window';
     import { onMount, tick } from 'svelte';
     import { APP_EVENTS, type PromptOpenPayload, type WindowReadyPayload } from '../../app/events';
-    import { AppStore } from '../../domain/store';
-    import { PromptRepository } from '../../domain/prompt-repository';
-    import { SettingsRepository } from '../../domain/settings-repository';
     import type { PromptChoice, PromptOption } from '../../domain/types';
     import WindowShell from '../../lib/ui/WindowShell.svelte';
-
-    const settingsRepository = new SettingsRepository(new AppStore());
-    const promptRepository = new PromptRepository(settingsRepository);
 
     let pickerMode: PromptOpenPayload['mode'] = 'full';
     let allPrompts: PromptOption[] = [];
     let selectedPromptId: number | null = null;
     let extraInstruction = '';
     let extraInput: HTMLInputElement | null = null;
-    let statusMessage = 'Loading prompt modes...';
-    $: statusMessage = allPrompts.length === 0
-        ? 'No prompt modes are available yet.'
-        : `${allPrompts.length} prompt modes ready to use.`;
     $: selectedPrompt = allPrompts.find((prompt) => prompt.id === selectedPromptId) ?? allPrompts[0] ?? null;
-    $: shellTitle = pickerMode === 'extra' && selectedPrompt ? selectedPrompt.title : 'Choose a Prompt';
-    $: shellEyebrow = pickerMode === 'extra' ? 'Additional instruction' : 'Quick pick';
+    $: shellTitle = pickerMode === 'extra' && selectedPrompt ? selectedPrompt.title : 'Choose a prompt';
+    $: shellEyebrow = pickerMode === 'extra' ? 'Extra instruction' : 'pasteAI';
 
-    async function loadPrompts(payload?: PromptOpenPayload): Promise<void> {
-        await settingsRepository.reload();
-        allPrompts = await promptRepository.getAllPrompts();
+    async function loadPrompts(payload: PromptOpenPayload): Promise<void> {
+        allPrompts = payload.prompts;
         extraInstruction = '';
-        pickerMode = payload?.mode ?? 'full';
+        pickerMode = payload.mode;
 
-        const preferredId = payload?.preselected?.id
-            ?? (pickerMode === 'full' ? await promptRepository.getDefaultPromptId() : null);
+        const preferredId = payload.preselected?.id ?? payload.defaultPromptId;
         selectedPromptId = preferredId !== null && allPrompts.some((prompt) => prompt.id === preferredId)
             ? preferredId
             : allPrompts[0]?.id ?? null;
 
         await tick();
         extraInput?.focus();
+    }
+
+    $: if (selectedPromptId !== null) {
+        void tick().then(() => document.querySelector('.prompt-item[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }));
     }
 
     async function hidePromptWindow(): Promise<void> {
@@ -50,7 +42,7 @@
     }
 
     async function closePromptSelector(): Promise<void> {
-        await emitTo('main', APP_EVENTS.PROMPT_CANCELLED);
+        await emit(APP_EVENTS.PROMPT_CANCELLED);
         await hidePromptWindow();
     }
 
@@ -59,7 +51,7 @@
             prompt,
             extraInstruction: extraInstruction.trim()
         };
-        await emitTo('main', APP_EVENTS.PROMPT_SELECTED, payload);
+        await emitTo({ kind: 'App' }, APP_EVENTS.PROMPT_SELECTED, payload);
         await hidePromptWindow();
     }
 
@@ -125,16 +117,7 @@
             });
 
             const payload: WindowReadyPayload = { windowId: 'prompt' };
-            await emitTo('main', APP_EVENTS.WINDOW_READY, payload);
-
-            try {
-                await settingsRepository.initialize();
-                await promptRepository.initialize();
-                await loadPrompts();
-            } catch (error) {
-                console.error('Failed to initialize prompt window:', error);
-                statusMessage = 'Could not load prompt modes.';
-            }
+            await emit(APP_EVENTS.WINDOW_READY, payload);
         })();
 
         return () => {
@@ -152,64 +135,29 @@
     variant="focus"
     onClose={closePromptSelector}
 >
-    <main class="window-page page-scroll prompt-shell" class:prompt-shell--extra={pickerMode === 'extra'}>
+    <main class="prompt-shell">
         {#if pickerMode === 'full'}
-            <div class="prompt-shell__status" aria-live="polite">{statusMessage}</div>
-
-            {#if allPrompts.length === 0}
-                <div class="prompt-shell__empty">No prompts are available yet. Create some in pasteAI first.</div>
-            {:else}
-                <ul class="prompt-shell__list" aria-label="Available prompts">
-                    {#each allPrompts as prompt, index (prompt.id)}
-                        <li>
-                            <button
-                                class="prompt-item fade-up"
-                                class:is-selected={prompt.id === selectedPromptId}
-                                style={`animation-delay: ${60 + index * 45}ms;`}
-                                type="button"
-                                on:click={() => selectPrompt(prompt)}
-                            >
-                                <div class="prompt-item__topline">
-                                    <div class="prompt-item__title">{prompt.title}</div>
-                                    <span class={`chip ${prompt.id < 1000 ? 'chip--muted' : ''}`}>
-                                        {prompt.id < 1000 ? 'Built-in' : 'Custom'}
-                                    </span>
-                                </div>
-                            </button>
-                        </li>
-                    {/each}
-                </ul>
-            {/if}
+            <ul aria-label="Available prompts">
+                {#each allPrompts as prompt (prompt.id)}
+                    <li>
+                        <button class="prompt-item" aria-pressed={prompt.id === selectedPromptId}
+                            on:click={() => selectPrompt(prompt)}>
+                            <span>{prompt.title}</span>
+                            <small>{prompt.outputMode === 'clipboard' ? 'Clipboard' : 'Result window'}</small>
+                        </button>
+                    </li>
+                {/each}
+            </ul>
         {/if}
-
-        <label class="prompt-shell__extra">
-            <span class="prompt-shell__extra-label">Additional instruction</span>
-            <input
-                bind:this={extraInput}
-                bind:value={extraInstruction}
-                type="text"
-                placeholder="The issue is fixed, write a reply."
-            >
+        <label>
+            Additional instruction <span class="muted-copy">Optional</span>
+            <input bind:this={extraInput} bind:value={extraInstruction} placeholder="Keep the reply short">
         </label>
-
-        <div class="prompt-shell__footer">
-            {#if pickerMode === 'full'}
-                <p class="muted-copy">Select a prompt, then Continue. Extra instruction is optional.</p>
-            {:else}
-                <p class="muted-copy">Leave empty to use the prompt as-is.</p>
-            {/if}
-            <div class="prompt-shell__actions">
-                <button class="app-button app-button--secondary" type="button" on:click={() => void closePromptSelector()}>Cancel</button>
-                <button
-                    class="app-button app-button--primary"
-                    type="button"
-                    disabled={!selectedPrompt}
-                    on:click={() => selectedPrompt && void confirmPrompt(selectedPrompt)}
-                >
-                    Continue
-                    <kbd class="prompt-shell__shortcut">Enter</kbd>
-                </button>
-            </div>
+        <div class="actions">
+            {#if pickerMode === 'full'}<p>↑ ↓ Select · Esc Cancel</p>{/if}
+            <button class="app-button" on:click={closePromptSelector}>Cancel</button>
+            <button class="app-button app-button--primary" disabled={!selectedPrompt}
+                on:click={() => selectedPrompt && confirmPrompt(selectedPrompt)}>Continue ↵</button>
         </div>
     </main>
 </WindowShell>

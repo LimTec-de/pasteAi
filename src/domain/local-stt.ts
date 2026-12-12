@@ -17,14 +17,3 @@ export async function getLocalSttStatus(): Promise<LocalSttStatus> {
 export async function installLocalStt(): Promise<void> {
     await invoke('local_stt_install');
 }
-
-export async function preloadLocalStt(): Promise<void> {
-    await invoke('local_stt_preload');
-}
-
-export async function transcribeLocalStt(pcm: Uint8Array, sampleRate: number): Promise<string> {
-    return invoke<string>('local_stt_transcribe', {
-        pcm: Array.from(pcm),
-        sampleRate
-    });
-}

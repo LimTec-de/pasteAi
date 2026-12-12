@@ -1,15 +1,27 @@
-{
-  "identifier": "desktop-capability",
-  "platforms": [
-    "macOS",
-    "windows",
-    "linux"
-  ],
-  "windows": [
-    "main"
-  ],
-  "permissions": [
-    "updater:default",
-    "autostart:default"
-  ]
-}
+[
+  {
+    "identifier": "settings",
+    "windows": ["dashboard"],
+    "permissions": ["allow-settings", "core:app:allow-version", "shell:allow-open", "clipboard:allow-write-text"]
+  },
+  {
+    "identifier": "overlay",
+    "windows": ["prompt", "answer"],
+    "permissions": ["allow-restore"]
+  },
+  {
+    "identifier": "answer",
+    "windows": ["answer"],
+    "permissions": ["clipboard:allow-write-text"]
+  },
+  {
+    "identifier": "status",
+    "windows": ["status"],
+    "permissions": ["allow-resize-status"]
+  },
+  {
+    "identifier": "dictate",
+    "windows": ["dictate"],
+    "permissions": ["allow-audio"]
+  }
+]

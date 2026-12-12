@@ -2,6 +2,12 @@ name: 'publish'
 
 on:
   workflow_dispatch:
+    inputs:
+      server_url:
+        description: Optional public HTTPS origin embedded in this build. Leave empty for official releases.
+        type: string
+        required: false
+        default: ''
   push:
     branches:
       - release
@@ -69,6 +75,7 @@ jobs:
 
       - uses: tauri-apps/tauri-action@v1
         env:
+          PASTEAI_BASE_URL: ${{ inputs.server_url }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           ENABLE_CODE_SIGNING: ${{ secrets.APPLE_DEV_ID_APP_CERTIFICATE }}

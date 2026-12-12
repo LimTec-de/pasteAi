@@ -26,13 +26,12 @@ export default defineConfig(async () => ({
       : undefined,
     watch: {
       // 3. tell vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/src-tauri/**", "**/server/**"],
     },
   },
   build: {
     rollupOptions: {
       input: {
-        main: './index.html',
         dashboard: './dashboard.html',
         prompt: './prompt.html',
         status: './status.html',

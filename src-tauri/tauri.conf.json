@@ -20,24 +20,9 @@
   "app": {
     "withGlobalTauri": false,
     "macOSPrivateApi": true,
-    "windows": [
-      {
-        "devtools": true,
-        "label": "main",
-        "title": "pasteAI",
-        "width": 10,
-        "height": 10,
-        "visible": false,
-        "backgroundThrottling": "disabled",
-        "skipTaskbar": true,
-        "transparent": false,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "acceptFirstMouse": true
-      }
-    ],
+    "windows": [],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {

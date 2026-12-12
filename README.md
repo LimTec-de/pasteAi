@@ -1,84 +1,54 @@
-# Ai Clipboard Text Optimizer
+# pasteAI
 
-A desktop application that automatically optimizes text when you perform three clipboard copies within a 1-second interval.
-Select and copy text (Ctrl+C or ⌘+C) and then copy again and again within 1 second. The improved text will be copied to your clipboard.
+pasteAI is a desktop menu bar and tray app for macOS, Windows and Linux. Copy the same selection three times to rewrite it. Hold the dictation shortcut to speak, then release to insert or copy the text. A short tap starts hands-free dictation.
 
-So basically you can use this app to make your text more readable by 3 times copying and pasting.
+[Download a published release](https://github.com/LimTec-de/pasteAi/releases/latest) · [Run your own server](server/README.md) · [Data handling and licenses](LEGAL.md)
 
-You can also dictate: hold the shortcut (default ⌘⇧Space / Ctrl+Shift+Space), speak, release — the transcript is cleaned up and inserted. Rewrite and dictation work with OpenAI, Apple Intelligence (Mac, on-device), or a local model you download in Settings.
+## Set up version 1
 
-## Download
+Public builds start without a pasteAI server address or credentials. There is no pasteAI account, included credit or checkout. Choose a provider in **Improve text** and **Dictation**. Dictation cleanup uses the text provider.
 
-**v0.14.17**
+| Option | Setup in Keys & models | Where data goes |
+| --- | --- | --- |
+| Local models | Install Qwen3 for text and Parakeet for speech | Processing stays on this device. Choose local cleanup or turn cleanup off. |
+| Apple | Check availability on a supported Mac and install the required speech languages | On-device Apple Intelligence and Apple Speech |
+| OpenAI | Save your own [API key](https://platform.openai.com/api-keys) | The desktop sends text or audio directly to OpenAI. Your API account pays for usage. |
+| Self-hosted server | Enter the HTTPS origin and personal access key from your operator | The server forwards text and dictation audio to OpenAI using its own provider key. |
 
-[![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple_Silicon-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/LimTec-de/pasteAi/releases/download/pasteAI-v0.14.17/pasteai_0.14.17_aarch64.dmg)
-[![macOS Intel](https://img.shields.io/badge/macOS-Intel-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/LimTec-de/pasteAi/releases/download/pasteAI-v0.14.17/pasteai_0.14.17_x64.dmg)
-[![Windows](https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LimTec-de/pasteAi/releases/download/pasteAI-v0.14.17/pasteai_0.14.17_x64-setup.exe)
-[![Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LimTec-de/pasteAi/releases/download/pasteAI-v0.14.17/pasteai_0.14.17_amd64.AppImage)
-[![Debian](https://img.shields.io/badge/Debian-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/LimTec-de/pasteAi/releases/download/pasteAI-v0.14.17/pasteai_0.14.17_amd64.deb)
-[![RPM](https://img.shields.io/badge/RPM-294172?style=for-the-badge&logo=redhat&logoColor=white)](https://github.com/LimTec-de/pasteAi/releases/download/pasteAI-v0.14.17/pasteai-0.14.17-1.x86_64.rpm)
+To use only your server for remote processing, select **Self-hosted server** for both tasks. One personal key covers rewriting, speech recognition and cleanup. A server dictation ends automatically after ten minutes. The operator must authorize each key. Knowing the address alone grants no access. Check who operates the server before sharing data with it.
 
-⚠️ You can use some free tokens from our server. After this, buy more at [pasteai.app](https://pasteai.app), paste your own [OpenAI API key](https://platform.openai.com/api-keys) in Settings (Tray Menu), or switch to Apple Intelligence / a local model.
+Credentials are stored in the system credential store. On Linux this requires an available Secret Service. Switching providers is explicit. A failed request never selects a different provider.
 
-## Features
+## Use pasteAI
 
-- Triple-copy clipboard rewrite
-- Hold-to-dictate (insert or copy)
-- OpenAI, Apple Intelligence, or local models
-- Runs silently in the background
-- Cross-platform support
+- **Rewrite** by copying the same text three times, up to three seconds apart. Choose a prompt and press Enter. Set a default or keep **Ask every time** enabled. Prompts can return text to the clipboard or open a separate answer window.
+- **Run a prompt directly** by copying a string such as `pasteai:grammar:This are a test.` once. The Shell page offers a terminal helper. Review generated commands before running them.
+- **Dictate** with ⌘⇧Space on macOS or Ctrl+Shift+Space on Windows and Linux. Wait for the recording indicator. Configure the microphone, languages, dictionary, replacements and cleanup in **Dictation**. Automatic paste on macOS needs Accessibility permission. Window restoration on Linux uses X11.
+- **Change settings** from the tray. Closing settings leaves the app running. Choose **Quit pasteAI** to stop monitoring.
 
-## Prerequisites
+## Build from source
 
-Before building the application, ensure you have the following installed:
-- [Rust](https://www.rust-lang.org/tools/install)
-- [Node.js](https://nodejs.org/)
-- [pnpm](https://pnpm.io/installation)
+Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), Rust stable, Node.js and the pnpm version pinned in `package.json`. Local inference also uses CMake and Clang. See the [build workflow](.github/workflows/build.yml) for platform-specific setup.
 
-## Building from Source
-
-1. Clone the repository:
-   ```bash
-   git clone git@github.com:LimTec-de/pasteAi.git
-   cd pasteAI
-   ```
-
-2. Install dependencies:
-   ```bash
-   pnpm install
-   ```
-
-3. Build the application:
-   ```bash
-   pnpm tauri build
-   ```
-
-   The compiled application will be available in the `src-tauri/target/release` directory.
-
-
-## Usage
-
-1. Launch the application
-2. The app will run in the background
-3. To rewrite text: select and copy three times within 1 second (Ctrl+C or ⌘+C)
-4. To dictate: hold the shortcut, speak, release (or tap briefly, then Done)
-
-## Development
-
-To run the application in development mode:
-```bash
+```sh
+pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-## Legal Information
+The desktop uses Rust for clipboard monitoring, provider connections, shortcuts, settings, dictation and tray controls. Svelte renders five windows and captures microphone audio. The standalone [Rust server](server/) has its own Cargo lockfile and container build.
 
-PasteAI is released under the GNU General Public License. For detailed legal information, please see:
-- [Legal Information](LEGAL.md) - Terms of service, privacy policy, and third-party licenses
-- [Imprint (Impressum)](https://www.limtec.de/#imprint) - Legal contact information
-- [OpenAI Terms](https://openai.com/policies/terms-of-use) - Terms for OpenAI API usage
-
-## Imprint (Impressum)
-
-For legal information and contact details, please visit our [Imprint page](https://www.limtec.de/#imprint).
-</rewritten_file>
+```sh
+pnpm check
+pnpm build
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path server/Cargo.toml
+pnpm tauri build --no-bundle
 ```
+
+For a private build, the optional `PASTEAI_BASE_URL` build environment variable prefills the HTTPS origin on a fresh install. The manual build workflow exposes it as `server_url`. Anything compiled into the app is public. Leave it empty for public releases. Never put keys in build arguments or frontend variables.
+
+Server changes on `master` run the [server workflow](.github/workflows/server.yml). The [staging overlay](deploy/k8s/overlays/staging/) describes the public routing and workload. The cluster supplies credentials separately. Desktop publishing uses a separate workflow.
+
+## License
+
+[GNU GPL v3](LICENSE) · [Legal information](LEGAL.md) · [Imprint](https://limtec.de/impressum)

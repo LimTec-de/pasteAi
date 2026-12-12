@@ -1,46 +1,26 @@
 [[permission]]
-identifier = "allow-frontmost-app"
-description = "Remember the frontmost app and paste into it"
+identifier = "allow-settings"
+description = "Manage preferences, prompts, credentials, models and updates"
 commands.allow = [
-    "remember_frontmost_app",
-    "restore_frontmost_app",
-    "activate_this_app",
-    "paste_into_frontmost",
-    "open_accessibility_settings"
+    "get_settings", "update_settings", "save_openai_key", "save_server",
+    "get_prompts", "save_prompt", "delete_prompt",
+    "autostart_enabled", "toggle_autostart", "check_updates",
+    "apple_text_availability", "apple_speech_availability",
+    "apple_list_input_devices", "apple_list_speech_languages", "apple_install_speech_language",
+    "local_stt_status", "local_stt_install", "local_llm_status", "local_llm_install"
 ]
 
 [[permission]]
-identifier = "allow-apple-system"
-description = "Use on-device Apple Intelligence and speech recognition"
-commands.allow = [
-    "apple_text_availability",
-    "apple_speech_availability",
-    "apple_improve",
-    "apple_dictation_start",
-    "apple_dictation_stop",
-    "apple_dictation_cancel",
-    "apple_list_input_devices",
-    "apple_list_speech_languages",
-    "apple_install_speech_language"
-]
+identifier = "allow-restore"
+description = "Return focus to the previous application"
+commands.allow = ["restore_frontmost_app"]
 
 [[permission]]
-identifier = "allow-local-stt"
-description = "On-device Parakeet speech recognition"
-commands.allow = [
-    "local_stt_status",
-    "local_stt_install",
-    "local_stt_preload",
-    "local_stt_transcribe"
-]
+identifier = "allow-audio"
+description = "Submit recorded audio to the active local dictation"
+commands.allow = ["dictation_audio"]
 
 [[permission]]
-identifier = "allow-local-llm"
-description = "On-device Qwen3 rewrite"
-commands.allow = [
-    "local_llm_status",
-    "local_llm_install",
-    "local_llm_preload",
-    "local_llm_unload",
-    "local_llm_improve"
-]
+identifier = "allow-resize-status"
+description = "Fit the status window to its message"
+commands.allow = ["resize_status"]

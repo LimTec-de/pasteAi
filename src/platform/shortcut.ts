@@ -1,5 +1,3 @@
-export const DEFAULT_DICTATE_SHORTCUT = 'CommandOrControl+Shift+Space';
-
 export function keyboardEventToAccelerator(event: KeyboardEvent): string | null {
     if (event.repeat || isModifierKey(event.key)) {
         return null;
@@ -85,7 +83,7 @@ function acceleratorKey(event: KeyboardEvent): string | null {
         ArrowLeft: 'Left',
         ArrowRight: 'Right',
         Escape: 'Esc',
-        Enter: 'Return',
+        Enter: 'Enter',
         Tab: 'Tab',
         Backspace: 'Backspace',
         Delete: 'Delete',

@@ -15,58 +15,20 @@ By using PasteAI, you agree to these terms. The application processes text throu
 - Users are responsible for their API keys and usage costs
 - Users must not use the service for illegal or harmful purposes
 
-## Privacy Policy
+## How version 1 processes data
 
-### Data Collection
-PasteAI collects and processes:
-- Clipboard content (only when explicitly triggered by user)
-- Microphone audio during dictation (only while the dictation window is open)
-- Email address (for PasteAI account users)
-- API keys (stored locally)
+The desktop runs a local clipboard monitor. It compares copies to recognize the triple-copy gesture and checks for the `pasteai:` prefix. A prefixed copy can trigger a request immediately. While dictionary learning is active it also compares a subsequent copy with the last dictation in memory. The app does not maintain a persistent clipboard history. Results written to the system clipboard can remain available to other applications or clipboard managers.
 
-### Data Processing
-- Text is processed through OpenAI's API, an on-device Qwen3 model, or on-device Apple Intelligence
-- On-device rewrite (Qwen3 via llama.cpp) keeps text on this computer
-- Dictation audio is sent to OpenAI's Realtime transcription API when OpenAI dictation is selected
-- On-device dictation (Apple Speech on Mac, or NVIDIA Parakeet via sherpa-onnx) keeps audio on this computer
-- No permanent storage of processed text
-- API keys are stored locally
-- Clipboard history is stored locally
+### What leaves the device
 
-### Data Protection
-- We implement security measures to protect your data
-- We do not sell or share your personal information
-- You can request deletion of your PasteAI account data
-- No account is required to use the application with local processing
+- Rewrite requests include the selected text and prompt, including any extra instructions. With formatting enabled they may include HTML and its attributes.
+- Dictation uses the selected microphone. Remote speech recognition transmits audio, selected languages and vocabulary hints. When cleanup is enabled, the chosen text provider also processes the transcript and dictionary hints. These two provider choices are independent.
+- Direct OpenAI mode connects to OpenAI. Self-hosted mode sends the selected task's data to the configured server, which relays it to OpenAI. The server operator can access that data. The included service has no accounts, billing database or request-body logging. Hosting infrastructure and upstream providers have their own logging and retention policies.
+- Local models and supported Apple features process the selected task on the device. Model downloads and update checks involve network requests. To keep dictation content on the device, also use local cleanup or disable cleanup.
 
-### GDPR Compliance (EU Users)
-For users in the European Union, we comply with the General Data Protection Regulation (GDPR):
+### Local settings and credentials
 
-- **Legal Basis for Processing**: We process your data based on your consent and for the performance of our service contract with you.
-- **Data Subject Rights**: You have the right to:
-  - Access your personal data
-  - Rectify inaccurate personal data
-  - Erase your personal data ("right to be forgotten")
-  - Restrict processing of your data
-  - Data portability
-  - Object to processing
-  - Not be subject to automated decision-making
-- **Data Protection Officer**: For GDPR-related inquiries, contact our DPO at info@limtec.com
-- **Supervisory Authority**: You have the right to lodge a complaint with your local data protection authority
-
-### Data Retention Policy
-- API keys are stored only for as long as your account is active
-- Clipboard history is stored locally and can be cleared at any time
-- We do not retain processed text after the completion of the requested operation
-- Account information is retained until you request deletion
-
-### Cookie Policy
-PasteAI uses essential cookies and similar technologies to ensure the proper functioning of our application. We do not use cookies for tracking or advertising purposes. The cookies we use are:
-
-- **Session cookies**: To maintain your session state
-- **Preference cookies**: To remember your settings and preferences
-
-You can manage or delete cookies through your browser settings. Disabling essential cookies may affect the functionality of the application.
+The app stores settings, prompts, device identifiers, vocabulary and replacement rules in its local application data directory. It saves personal access keys in the operating system credential store. Remove a saved key in **Keys & models**. Server operators can revoke a personal key by removing its digest from the approved list and restarting the server. An operator controls any additional records outside this software.
 
 ## Third-Party Services
 
@@ -87,23 +49,10 @@ You can manage or delete cookies through your browser settings. Disabling essent
 - Model license: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution: NVIDIA Parakeet TDT 0.6B v3, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
 - Runtime: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0)
 
-## Dependencies and Licenses
-PasteAI uses the following major components:
-- Tauri Framework (MIT License)
-- OpenAI Node.js Client (MIT License)
-- Various Tauri plugins (MIT License)
-
-Full dependency licenses can be found in the node_modules directory.
-
-## International Data Transfers
-If you're using the OpenAI API option, your data may be transferred to servers outside the EU. These transfers are protected by:
-- Standard Contractual Clauses (SCCs)
-- OpenAI's compliance with data protection regulations
-
 ## Contact
-For legal inquiries, please visit our [Imprint page](https://www.limtec.de/#imprint).
 
-For data protection inquiries or to exercise your data subject rights, please contact [contact email].
+For project inquiries, contact [LimTec GmbH](https://limtec.de/impressum), Halderstraße 16, 86150 Augsburg, Germany, at [info@limtec.de](mailto:info@limtec.de).
 
-## Changes to Legal Terms
-We reserve the right to modify these terms. Users will be notified of significant changes. 
+The data protection officer for LimTec GmbH is Heiner Dassow, LimTec GmbH, Halderstraße 16, 86150 Augsburg, Germany, +49 (0) 821 32871103, [datenschutz@limtec.de](mailto:datenschutz@limtec.de).
+
+For questions about data processed by a self-hosted instance, contact its operator.

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { invoke } from '@tauri-apps/api/core';
-    import { emitTo } from '@tauri-apps/api/event';
+    import { emit } from '@tauri-apps/api/event';
     import { Window } from '@tauri-apps/api/window';
     import clipboard from 'tauri-plugin-clipboard-api';
     import { onMount, tick } from 'svelte';
@@ -46,7 +46,7 @@
             });
 
             const payload: WindowReadyPayload = { windowId: 'answer' };
-            await emitTo('main', APP_EVENTS.WINDOW_READY, payload);
+            await emit(APP_EVENTS.WINDOW_READY, payload);
         })();
 
         document.addEventListener('copy', handleCopyEvent);
@@ -58,25 +58,27 @@
     });
 </script>
 
+<svelte:window on:keydown={(event) => {
+    if (event.key === 'Escape') void hide();
+}} />
+
 <WindowShell
     title="Your result"
     eyebrow="pasteAI"
     variant="focus"
     onClose={hide}
 >
-    <main class="window-page">
-        <div class="answer-shell">
-            <p class="answer-shell__hint">Edit the text if you like, then copy it. The window closes once you copy.</p>
-            <textarea
-                class="answer-shell__textarea"
-                bind:this={textareaElement}
-                bind:value={answerText}
-                spellcheck="false"
-            ></textarea>
-            <div class="answer-shell__footer">
-                <button class="app-button app-button--secondary" type="button" on:click={() => void hide()}>Close</button>
-                <button class="app-button app-button--primary" type="button" on:click={() => void copyAndClose()}>Copy</button>
-            </div>
+    <main class="answer-shell">
+        <p class="answer-shell__hint">Edit the result before copying. Copying closes this window.</p>
+        <textarea
+            aria-label="Result"
+            bind:this={textareaElement}
+            bind:value={answerText}
+            spellcheck="false"
+        ></textarea>
+        <div class="actions">
+            <button class="app-button app-button--secondary" type="button" on:click={() => void hide()}>Close</button>
+            <button class="app-button app-button--primary" type="button" disabled={!answerText} on:click={() => void copyAndClose()}>Copy</button>
         </div>
     </main>
 </WindowShell>
