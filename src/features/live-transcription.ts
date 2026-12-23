@@ -90,6 +90,7 @@ class DictateAudioGraph {
 export const dictateAudioGraph = new DictateAudioGraph();
 
 export class MicrophoneCapture {
+    savedMicrophoneMissing = false;
     private stream: MediaStream | null = null;
     private audioContext: AudioContext | null = null;
     private workletNode: AudioWorkletNode | null = null;
@@ -122,7 +123,17 @@ export class MicrophoneCapture {
             audio.deviceId = { exact: microphoneId };
         }
 
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio });
+        try {
+            this.stream = await navigator.mediaDevices.getUserMedia({ audio });
+        } catch (error) {
+            // Only deviceId is mandatory, so the saved microphone is not connected.
+            if (!microphoneId || !(error instanceof Error) || error.name !== 'OverconstrainedError') {
+                throw error;
+            }
+            this.savedMicrophoneMissing = true;
+            delete audio.deviceId;
+            this.stream = await navigator.mediaDevices.getUserMedia({ audio });
+        }
         if (this.closed) {
             this.stream.getTracks().forEach((track) => track.stop());
             this.stream = null;

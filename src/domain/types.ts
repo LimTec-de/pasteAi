@@ -82,7 +82,6 @@ export interface StatusDisplayPayload {
     message: string;
     type: StatusType;
     autohide?: boolean;
-    cancelLabel?: string;
     cancellable?: boolean;
     detail?: string;
     retryRecordingId?: number | null;

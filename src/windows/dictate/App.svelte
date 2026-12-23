@@ -4,42 +4,52 @@
     import { Window } from '@tauri-apps/api/window';
     import { onMount } from 'svelte';
     import { APP_EVENTS } from '../../app/events';
-    import type { DictateOutputMode } from '../../domain/types';
     import { dictateAudioGraph, MicrophoneCapture } from '../../features/live-transcription';
-    import { formatAcceleratorForDisplay } from '../../platform/shortcut';
-    import WindowShell from '../../lib/ui/WindowShell.svelte';
+    import Icon from '../../lib/ui/Icon.svelte';
+    import SoundBlob from './SoundBlob.svelte';
 
     interface Recording {
         id: number;
         engine: 'remote' | 'local' | 'apple';
-        shortcut: string;
         microphoneId: string;
-        outputMode: DictateOutputMode;
+        microphoneMissing: boolean;
     }
+
+    interface Improvement {
+        id: number;
+        original: string;
+    }
+
+    const RETRY_VISIBLE_AFTER_MS = 4000;
+    const STATUS = {
+        hidden: '',
+        connecting: 'Starting…',
+        recording: 'Listening',
+        converting: 'Transcribing…',
+        improving: 'Improving…',
+        success: 'Done'
+    };
 
     const app = { kind: 'App' } as const;
     const overlay = Window.getCurrent();
     let activeId: number | null = null;
     let capture: MicrophoneCapture | null = null;
-    let outputMode: DictateOutputMode = 'insert';
-    let phase: 'connecting' | 'recording' | 'converting' = 'connecting';
+    let phase: keyof typeof STATUS = 'hidden';
     let level = 0;
-    let shortcutLabel = '';
     let latched = false;
-
-    $: statusMessage = phase === 'connecting' ? 'Starting…' : phase === 'recording' ? 'Listening' : 'Transcribing…';
-    $: actionLine = outputMode === 'clipboard' ? 'copy to clipboard' : 'insert and copy';
-    $: meterClass = [
-        phase === 'connecting' ? 'is-connecting' : '',
-        phase === 'recording' && level > 0.06 ? 'is-receiving' : '',
-        phase === 'converting' ? 'is-converting' : ''
-    ].filter(Boolean).join(' ');
+    let microphoneMissing = false;
+    let original = '';
+    let showRetry = false;
+    let retryTimer = 0;
 
     function stop(): void {
         activeId = null;
         capture?.stop();
         capture = null;
         level = 0;
+        latched = false;
+        window.clearTimeout(retryTimer);
+        phase = 'hidden';
     }
 
     async function fail(id: number, error: unknown): Promise<void> {
@@ -57,10 +67,8 @@
     async function start(options: Recording): Promise<void> {
         stop();
         activeId = options.id;
-        outputMode = options.outputMode;
-        shortcutLabel = formatAcceleratorForDisplay(options.shortcut);
         phase = 'connecting';
-        latched = false;
+        microphoneMissing = options.microphoneMissing;
         if (options.engine === 'apple') {
             return;
         }
@@ -77,6 +85,7 @@
         try {
             await mic.start(options.microphoneId);
             if (capture === mic) {
+                microphoneMissing = mic.savedMicrophoneMissing;
                 phase = 'recording';
             }
         } catch (error) {
@@ -100,16 +109,29 @@
         }
     }
 
-    async function discard(): Promise<void> {
-        if (activeId !== null && phase !== 'converting') {
-            await emitTo(app, APP_EVENTS.DICTATE_CANCEL, activeId);
+    function improve(improvement: Improvement): void {
+        stop();
+        activeId = improvement.id;
+        original = improvement.original;
+        phase = 'improving';
+        showRetry = false;
+        retryTimer = window.setTimeout(() => showRetry = true, RETRY_VISIBLE_AFTER_MS);
+    }
+
+    function send(event: typeof APP_EVENTS.DICTATE_CANCEL | typeof APP_EVENTS.DICTATE_DONE | typeof APP_EVENTS.DICTATE_RETRY): void {
+        void emitTo(app, event, activeId);
+    }
+
+    function discard(): void {
+        if (phase === 'connecting' || phase === 'recording') {
+            send(APP_EVENTS.DICTATE_CANCEL);
         }
     }
 
     function handleWindowKeydown(event: KeyboardEvent): void {
         if (event.key === 'Escape') {
             event.preventDefault();
-            void discard();
+            discard();
         }
     }
 
@@ -133,6 +155,11 @@
                 activeId = payload;
                 phase = 'converting';
             }),
+            overlay.listen<Improvement>(APP_EVENTS.DICTATE_IMPROVE, ({ payload }) => improve(payload)),
+            overlay.listen(APP_EVENTS.DICTATE_SUCCESS, () => {
+                stop();
+                phase = 'success';
+            }),
             overlay.listen(APP_EVENTS.DICTATE_HIDE, stop),
             listen<{ level: number }>('apple-dictate-level', ({ payload }) => {
                 if (activeId !== null) {
@@ -141,7 +168,7 @@
             }),
             overlay.onCloseRequested((event) => {
                 event.preventDefault();
-                void discard();
+                discard();
             })
         ];
         void Promise.all(subscriptions).then(() => emitTo(app, APP_EVENTS.WINDOW_READY, { windowId: 'dictate' }));
@@ -156,36 +183,29 @@
     });
 </script>
 
-<WindowShell
-    title="Dictate"
-    eyebrow={outputMode === 'clipboard' ? 'Clipboard' : 'Insert and copy'}
-    variant="focus"
-    onClose={discard}
->
-    <main class="window-page dictate-shell">
-        <div class={`dictate-meter ${meterClass}`} aria-hidden="true">
-            <span
-                class="dictate-meter__pulse"
-                style={phase === 'recording' ? `transform: scale(${0.65 + (level * 0.7)})` : ''}
-            ></span>
-            <span class="dictate-meter__ring"></span>
-            <span class="dictate-meter__core"></span>
-        </div>
-        <p class="dictate-status" role="status">{statusMessage}</p>
-        {#if phase !== 'converting'}
-            <p class="dictate-hint">
-                {#if latched}
-                    Press {shortcutLabel} again or click Done to {actionLine}.
-                {:else}
-                    Release {shortcutLabel} to {actionLine}.
-                {/if}
-            </p>
-            <div class="dictate-footer">
-                <button class="app-button app-button--secondary" type="button" on:click={() => void discard()}>Discard</button>
-                {#if latched}
-                    <button class="app-button app-button--primary" type="button" on:click={() => void emitTo(app, APP_EVENTS.DICTATE_DONE, activeId)}>Done</button>
-                {/if}
-            </div>
+<p class="status" role="status">{STATUS[phase]}</p>
+<svg class="blob" viewBox="-60 -60 120 120" aria-hidden="true">
+    {#if phase === 'connecting'}
+        <g class="waiting"><circle r="18" fill-opacity=".3" /><circle r="8" /></g>
+    {:else if phase === 'recording'}
+        <SoundBlob {level} />
+    {:else if phase === 'converting' || phase === 'improving'}
+        <g class="working"><circle cy="-13" r="7" /><circle cx="11.3" cy="6.5" r="7" /><circle cx="-11.3" cy="6.5" r="7" /></g>
+    {:else if phase === 'success'}
+        <g class="success"><circle r="19" /><path d="M-8 0l5.5 5.5L8-5.5" /></g>
+    {/if}
+</svg>
+{#if latched && (phase === 'connecting' || phase === 'recording')}
+    <button class="app-button round discard" type="button" aria-label="Discard" on:click={discard}><Icon name="close" /></button>
+    <button class="app-button round done" type="button" aria-label="Done" on:click={() => send(APP_EVENTS.DICTATE_DONE)}><Icon name="check" /></button>
+{/if}
+{#if phase === 'recording' && microphoneMissing}
+    <p class="note">Using the system microphone</p>
+{:else if phase === 'improving'}
+    <div class="choices">
+        <button class="app-button" type="button" on:click={() => send(APP_EVENTS.DICTATE_CANCEL)}>{original}</button>
+        {#if showRetry}
+            <button class="app-button" type="button" on:click={() => send(APP_EVENTS.DICTATE_RETRY)}>Retry</button>
         {/if}
-    </main>
-</WindowShell>
+    </div>
+{/if}

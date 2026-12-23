@@ -246,7 +246,7 @@
                 {/if}
                 {#if hasControls}
                     <button class="app-button" on:click={handleCancel}>
-                        {isCancellable ? currentPayload.cancelLabel || 'Cancel' : 'Close'}
+                        {isCancellable ? 'Cancel' : 'Close'}
                     </button>
                 {/if}
                 {#if showRetry}

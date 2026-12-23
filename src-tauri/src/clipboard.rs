@@ -1,5 +1,4 @@
 use crate::{
-    dictation,
     dictionary::{self, Replacement},
     provider,
     settings::{self, Prompt, Settings},
@@ -480,7 +479,7 @@ impl Controller {
                         windows::status(app, json!({"message":"Dictionary updated","type":"ok"}))?;
                     }
                 }
-                _ => dictation::action(app, &action).await,
+                _ => {}
             },
             Event::Result(id, result) if self.generation == id && self.job.is_some() => {
                 let result = result?;

@@ -1,41 +1,59 @@
-.dictate-shell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 14px 20px 18px;
-    overflow: auto;
-    text-align: center;
+:root, body { background: transparent; }
+
+.status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 
-.dictate-meter {
-    color: var(--color-accent);
-    display: grid;
-    place-items: center;
-    min-height: 54px;
+.blob {
+    position: absolute;
+    top: 2px;
+    left: 40px;
+    width: 120px;
+    height: 120px;
+    fill: var(--color-accent);
 }
-
-.dictate-meter span { grid-area: 1 / 1; border-radius: 50%; }
-.dictate-meter__pulse {
-    width: 48px;
-    height: 48px;
-    background: currentColor;
-    opacity: .2;
-    transition: transform 80ms linear;
-}
-.dictate-meter__core { width: 16px; height: 16px; background: currentColor; }
-.is-connecting { color: var(--color-error); }
-.is-receiving .dictate-meter__pulse { opacity: .35; }
-.is-converting .dictate-meter__pulse { visibility: hidden; }
-.is-converting .dictate-meter__ring {
-    width: 40px;
-    height: 40px;
-    border: 2px solid currentColor;
-    border-right-color: transparent;
-    animation: spin .8s linear infinite;
-}
+.waiting { fill: #8e8e93; animation: breathe 1.2s ease-in-out infinite; }
+.working { animation: spin 1.1s linear infinite; }
+.success { fill: #1f9d66; animation: pop .25s ease-out; }
+.success path { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes breathe { 50% { transform: scale(1.15); } }
 @keyframes spin { to { transform: rotate(360deg); } }
-.dictate-status { font-size: 18px; font-weight: 600; color: var(--color-text); overflow-wrap: anywhere; max-height: 76px; overflow: auto; }
-.dictate-hint { line-height: 1.35; }
-.dictate-footer { display: flex; justify-content: center; gap: 8px; margin-top: 7px; }
+@keyframes pop { from { transform: scale(.4); } }
+@media (prefers-reduced-motion: reduce) {
+    .waiting, .working, .success { animation: none; }
+}
+
+.round {
+    position: absolute;
+    top: 47px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: 50%;
+}
+.discard { left: 6px; }
+.done { right: 6px; }
+
+.note, .choices {
+    position: absolute;
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    width: fit-content;
+}
+.note {
+    top: 121px;
+    padding: 2px 9px;
+    border: 1px solid var(--color-border);
+    border-radius: 99px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: 12px;
+    white-space: nowrap;
+}
+.choices { display: flex; gap: 6px; top: 96px; }
+.choices button { padding: 3px 10px; border-radius: 99px; font-size: 12px; }

@@ -102,7 +102,7 @@
                 on:change={(event) => update({ dictateMicrophoneId: event.currentTarget.value })}>
                 <option value="">System default</option>
                 {#if settings.dictateMicrophoneId && !microphones.some((item) => item.id === settings.dictateMicrophoneId)}
-                    <option value={settings.dictateMicrophoneId}>{microphones.length ? 'Unavailable device' : 'Saved device'}</option>
+                    <option value={settings.dictateMicrophoneId}>{microphones.length ? 'Not connected, using system default' : 'Saved device'}</option>
                 {/if}
                 {#each microphones as device}
                     <option value={device.id}>{device.label}</option>

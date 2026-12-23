@@ -11,6 +11,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 // server/src/transcription.rs permits 6,000 100 ms packets per session.
 const SERVER_MAX_BYTES: usize = 6_000 * realtime::FRAME_BYTES;
+const SUCCESS_VISIBLE: Duration = Duration::from_millis(1300);
 
 #[derive(Deserialize)]
 struct Commit {
@@ -25,13 +26,12 @@ enum Event {
     Shortcut(ShortcutState, Instant),
     Done(u64),
     Discard(u64),
-    RetryRecording(u64),
+    Retry(u64),
     Audio(u64, Vec<u8>, u32),
     Commit(Commit),
     Transcribed(u64, Result<String, String>),
     Improved(u64, Result<String, String>),
-    Retry,
-    Cancel,
+    Hide(u64),
 }
 
 enum Phase {
@@ -85,7 +85,7 @@ pub fn init(app: &AppHandle) {
     for (name, make) in [
         ("dictate:cancel", Event::Discard as fn(u64) -> Event),
         ("dictate:done", Event::Done),
-        ("dictate:retry", Event::RetryRecording),
+        ("dictate:retry", Event::Retry),
     ] {
         let handle = app.clone();
         app.listen(name, move |event| {
@@ -146,14 +146,6 @@ pub fn reregister(app: &AppHandle) {
     send(app, Event::Configure);
 }
 
-pub async fn action(app: &AppHandle, action: &str) {
-    match action {
-        "cancel" => send(app, Event::Cancel),
-        "retry" => send(app, Event::Retry),
-        _ => {}
-    }
-}
-
 #[tauri::command]
 pub fn dictation_audio(window: tauri::WebviewWindow, request: Request<'_>) -> Result<(), String> {
     if window.label() != "dictate" {
@@ -196,6 +188,10 @@ fn parse_shortcut(text: &str) -> Result<Shortcut, String> {
         return Err("Add Shift or Alt to avoid overriding a menu shortcut.".into());
     }
     Ok(shortcut)
+}
+
+fn microphone_missing(saved: &str, devices: &[apple::AudioInputDevice]) -> bool {
+    !saved.is_empty() && devices.iter().all(|device| device.id != saved)
 }
 
 impl Controller {
@@ -269,6 +265,7 @@ impl Controller {
                 if self.phase.tap(at) {
                     self.phase = Phase::Latched;
                     self.notify("dictate:latch")?;
+                    windows::accept_dictate_clicks(&self.app, true)?;
                 } else {
                     self.finish().await?;
                 }
@@ -350,7 +347,7 @@ impl Controller {
                     }
                 }
             }
-            Event::RetryRecording(id)
+            Event::Retry(id)
                 if id == self.id
                     && matches!(self.phase, Phase::RetryAvailable)
                     && clipboard::begin_dictation(&self.app) =>
@@ -364,21 +361,25 @@ impl Controller {
                 let _ = stream.send(Vec::new());
             }
             // A clipboard operation can replace the toast just as Retry is clicked.
-            Event::Discard(id) | Event::RetryRecording(id)
+            Event::Discard(id) | Event::Retry(id)
                 if id == self.id && matches!(self.phase, Phase::RetryAvailable) =>
             {
                 self.phase = Phase::Idle;
                 self.recording = Vec::new();
             }
-            Event::Retry => {
+            Event::Retry(id) if id == self.id => {
                 if let Phase::Improving(text) = &self.phase {
                     self.improve(text.clone())?;
                 }
             }
-            Event::Cancel => {
+            Event::Discard(id) if id == self.id => {
                 if let Phase::Improving(raw) = &self.phase {
                     self.deliver(raw.clone(), None).await?;
                 }
+            }
+            // A new recording reuses the overlay under the next ID.
+            Event::Hide(id) if id == self.id && matches!(self.phase, Phase::Idle) => {
+                windows::hide(&self.app, "dictate")?;
             }
             _ => {}
         }
@@ -419,13 +420,19 @@ impl Controller {
             "apple" => "apple",
             _ => return Err("Unknown dictation provider.".into()),
         };
+        // The other engines detect this in the webview, which has its own device IDs.
+        let microphone_missing = engine == "apple"
+            && microphone_missing(
+                &s.dictate_microphone_id,
+                &apple::apple_list_input_devices().await?,
+            );
         windows::show(
             &self.app,
             "dictate",
             "dictate:open",
             json!({
-                "id": self.id, "engine": engine, "shortcut": s.dictate_shortcut,
-                "microphoneId": s.dictate_microphone_id, "outputMode": s.dictate_output_mode,
+                "id": self.id, "engine": engine,
+                "microphoneId": s.dictate_microphone_id, "microphoneMissing": microphone_missing,
             }),
         )?;
         self.restore();
@@ -433,7 +440,7 @@ impl Controller {
             apple::apple_dictation_start(
                 self.app.clone(),
                 s.dictate_languages.clone(),
-                Some(s.dictate_microphone_id.clone()),
+                (!microphone_missing).then(|| s.dictate_microphone_id.clone()),
             )
             .await?;
             self.notify("dictate:ready")?;
@@ -470,6 +477,7 @@ impl Controller {
     async fn finish(&mut self) -> Result<(), String> {
         self.phase = Phase::Transcribing;
         self.notify("dictate:finish")?;
+        windows::accept_dictate_clicks(&self.app, false)?;
         if self.settings.dictation_provider == "apple" {
             let text = apple::apple_dictation_stop().await?;
             self.transcribed(text).await?;
@@ -478,10 +486,10 @@ impl Controller {
     }
 
     async fn transcribed(&mut self, text: String) -> Result<(), String> {
-        self.close()?;
         self.recording = Vec::new();
         let text = text.trim().to_owned();
         if text.is_empty() {
+            self.close()?;
             self.phase = Phase::Idle;
             clipboard::end_dictation(&self.app);
             self.status(json!({ "message": "No speech detected", "type": "info" }));
@@ -502,14 +510,20 @@ impl Controller {
         self.id += 1;
         let id = self.id;
         self.phase = Phase::Improving(text.clone());
-        windows::status(
-            &self.app,
-            json!({
-                "message": "Improving dictation…", "type": "working",
-                "autohide": false, "cancellable": true,
-                "cancelLabel": if s.dictate_output_mode == "insert" { "Insert original" } else { "Copy original" },
-            }),
-        )?;
+        let original = if s.dictate_output_mode == "insert" {
+            "Insert original"
+        } else {
+            "Copy original"
+        };
+        self.app
+            .emit_to(
+                "dictate",
+                "dictate:improve",
+                json!({ "id": id, "original": original }),
+            )
+            .map_err(|e| e.to_string())?;
+        windows::accept_dictate_clicks(&self.app, true)?;
+        self.restore();
         let app = self.app.clone();
         self.request = Some(spawn(async move {
             let result = provider::improve(&app, &s, &text, &prompt).await;
@@ -531,6 +545,7 @@ impl Controller {
             if let Err(message) =
                 frontmost::paste_into_frontmost(self.app.clone(), self.app.state()).await
             {
+                windows::hide(&self.app, "dictate")?;
                 self.status(json!({ "message": format!("Copied, but could not paste: {message}"), "type": "error" }));
                 return Ok(());
             }
@@ -538,6 +553,7 @@ impl Controller {
             self.restore();
         }
         if let Some(message) = error {
+            windows::hide(&self.app, "dictate")?;
             let result = if insert {
                 "Inserted original"
             } else {
@@ -550,12 +566,14 @@ impl Controller {
                 windows::dashboard(&self.app, "providers")?;
             }
         } else {
-            let result = if insert {
-                "Inserted and copied"
-            } else {
-                "Copied"
-            };
-            self.status(json!({ "message": result, "type": "ok" }));
+            self.notify("dictate:success")?;
+            windows::accept_dictate_clicks(&self.app, false)?;
+            let app = self.app.clone();
+            let id = self.id;
+            spawn(async move {
+                tokio::time::sleep(SUCCESS_VISIBLE).await;
+                send(&app, Event::Hide(id));
+            });
         }
         Ok(())
     }
@@ -571,6 +589,7 @@ impl Controller {
     }
 
     fn cancel_request(&mut self) {
+        self.stream = None;
         if let Some(task) = self.request.take() {
             task.abort();
         }
@@ -578,7 +597,6 @@ impl Controller {
 
     fn close(&mut self) -> Result<(), String> {
         self.cancel_request();
-        self.stream = None;
         windows::hide(&self.app, "dictate")?;
         self.restore();
         Ok(())
@@ -624,6 +642,17 @@ mod tests {
         assert!(phase.tap(at + Duration::from_millis(449)));
         assert!(!phase.tap(at + Duration::from_millis(450)));
         assert!(!Phase::Latched.tap(at));
+    }
+
+    #[test]
+    fn a_disconnected_saved_microphone_is_missing_but_the_default_never_is() {
+        let devices = [apple::AudioInputDevice {
+            id: "office".into(),
+            label: "Office headset".into(),
+        }];
+        assert!(microphone_missing("home", &devices));
+        assert!(!microphone_missing("office", &devices));
+        assert!(!microphone_missing("", &devices));
     }
 
     #[test]

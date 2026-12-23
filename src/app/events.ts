@@ -24,6 +24,8 @@ export const APP_EVENTS = {
     DICTATE_COMMIT: 'dictate:commit',
     DICTATE_CANCEL: 'dictate:cancel',
     DICTATE_RETRY: 'dictate:retry',
+    DICTATE_IMPROVE: 'dictate:improve',
+    DICTATE_SUCCESS: 'dictate:success',
     STATUS_ACTION: 'status:action'
 } as const;
 

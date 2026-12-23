@@ -1,6 +1,6 @@
 [package]
 name = "pasteAI"
-version = "1.0.1"
+version = "1.0.2"
 description = "AI powered clipboard improvement tool"
 authors = ["Sebastian Igerl"]
 edition = "2021"

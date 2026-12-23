@@ -10,7 +10,7 @@ const WINDOWS: [(&str, f64, f64); 5] = [
     ("dashboard", 900.0, 700.0),
     ("prompt", 560.0, 500.0),
     ("status", 360.0, 92.0),
-    ("dictate", 380.0, 290.0),
+    ("dictate", 200.0, 148.0),
     ("answer", 600.0, 440.0),
 ];
 
@@ -40,20 +40,21 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
 
     for (label, width, height) in WINDOWS {
         let dashboard = label == "dashboard";
+        let transparent = matches!(label, "dictate" | "status");
         let url = WebviewUrl::App(format!("{label}.html").into());
         let mut builder = WebviewWindowBuilder::new(app, label, url)
             .title("pasteAI")
             .inner_size(width, height)
             .visible(false)
             .focused(false)
-            .focusable(!matches!(label, "dictate" | "status"))
+            .focusable(!transparent)
             .accept_first_mouse(!dashboard)
             .decorations(dashboard)
             .resizable(dashboard || label == "answer")
             .always_on_top(!dashboard)
             .skip_taskbar(!dashboard)
-            .transparent(label == "status")
-            .shadow(label != "status");
+            .transparent(transparent)
+            .shadow(!transparent);
         if dashboard {
             builder = builder.min_inner_size(580.0, 425.0).center();
         } else if label == "dictate" {
@@ -112,6 +113,9 @@ fn reveal(app: &AppHandle, label: &str, event: &str, payload: Value) -> tauri::R
     }
     app.emit_to(label, event, payload)?;
     window.show()?;
+    if label == "dictate" {
+        window.set_ignore_cursor_events(true)?;
+    }
     if !matches!(label, "dictate" | "status") {
         frontmost::activate_this_app(app.clone());
         window.set_focus()?;
@@ -138,6 +142,15 @@ pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
     app.get_webview_window(label)
         .ok_or_else(|| format!("Missing window: {label}"))?
         .hide()
+        .map_err(|e| e.to_string())
+}
+
+/// The dictation overlay floats above other apps, so clicks pass through it
+/// except while it shows buttons.
+pub fn accept_dictate_clicks(app: &AppHandle, accept: bool) -> Result<(), String> {
+    app.get_webview_window("dictate")
+        .ok_or("Missing window: dictate")?
+        .set_ignore_cursor_events(!accept)
         .map_err(|e| e.to_string())
 }
 
@@ -190,10 +203,14 @@ fn position_overlay(window: &WebviewWindow, resize: Option<LogicalSize<f64>>) ->
             .outer_size()?
             .to_logical::<f64>(window.scale_factor()?),
     };
-    let position = LogicalPosition::new(
-        origin.x + ((bounds.width - size.width) / 2.0).max(0.0),
-        origin.y + (bounds.height / 6.0 - size.height / 2.0).max(0.0),
-    );
+    let position = if window.label() == "dictate" {
+        LogicalPosition::new(origin.x + bounds.width - size.width, origin.y)
+    } else {
+        LogicalPosition::new(
+            origin.x + ((bounds.width - size.width) / 2.0).max(0.0),
+            origin.y + (bounds.height / 6.0 - size.height / 2.0).max(0.0),
+        )
+    };
     #[cfg(target_os = "windows")]
     let position = position.to_physical::<i32>(scale);
     window.set_position(position)

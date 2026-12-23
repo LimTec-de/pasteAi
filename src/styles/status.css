@@ -1,4 +1,4 @@
-html, body { background: transparent; }
+:root, body { background: transparent; }
 body { padding: 12px; }
 
 .status-toast {
